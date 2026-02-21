@@ -1,0 +1,19 @@
+#ifndef BASE_H
+#define BASE_H
+
+#include <stdlib.h>
+
+typedef struct {
+  size_t len;
+  char *bytes;
+} string_t;
+
+void string_init(string_t *str, size_t n);
+void string_copy(string_t *dest, string_t *src);
+
+void string_from_cstr(string_t *str, const char *cstr);
+void string_as_view(string_t *str, char *cstr);
+
+void string_free(string_t *str);
+
+#endif
