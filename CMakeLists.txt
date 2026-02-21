@@ -6,9 +6,22 @@ find_package(Freetype 2.14.1 REQUIRED)
 find_package(glfw3 3.4 REQUIRED)
 
 # Build OpenGL api with glad
-set(GLAD_SOURCES_DIR "${PROJECT_SOURCE_DIR}/tools/glad/")
-add_subdirectory("${GLAD_SOURCES_DIR}/cmake" glad_cmake)
-glad_add_library(glad_gl_core_33 REPRODUCIBLE API gl:core=3.3)
+include(FetchContent)
+FetchContent_Declare(
+    glad
+    GIT_REPOSITORY https://github.com/Dav1dde/glad
+    GIT_TAG        v2.0.6
+    GIT_SHALLOW    TRUE
+    GIT_PROGRESS   TRUE
+)
+
+FetchContent_GetProperties(glad)
+if(NOT glad_POPULATED)
+    message("Fetching glad")
+    FetchContent_MakeAvailable(glad)
+    add_subdirectory("${glad_SOURCE_DIR}/cmake" glad_cmake)
+    glad_add_library(glad_gl_core_33 REPRODUCIBLE API gl:core=3.3)
+endif()
 
 # Configure main executable
 add_executable(concord)
