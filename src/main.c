@@ -32,7 +32,7 @@ static void glfw_error_callback(int error, const char *msg) { LOG_ERR(msg); }
 
 static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
                               int action, int mods) {
-  if (key == GLFW_KEY_Q && action == GLFW_PRESS) {
+  if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
     glfwSetWindowShouldClose(win, GLFW_TRUE);
   }
 }
@@ -40,7 +40,7 @@ static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
 int main(const int argc, const char *argv[]) {
 
   // Handle CLI arguments
-  print_args(argc, argv);
+  // print_args(argc, argv);
 
   // Initialize logging
   log_set_level(DEBUG);
@@ -88,7 +88,7 @@ int main(const int argc, const char *argv[]) {
     exitError("GLFW Window creation failed.");
   }
   glfwMakeContextCurrent(win);
-  LOG_INFO("GLFW Window initialized.");
+  LOG_INFO("GLFW Window created.");
 
   // Initialize OpenGL Loader with glad
   int gl_version = gladLoadGL(glfwGetProcAddress);
@@ -98,16 +98,22 @@ int main(const int argc, const char *argv[]) {
   LOG_MESSAGE(INFO, "Loaded OpenGL %d.%d", GLAD_VERSION_MAJOR(gl_version),
               GLAD_VERSION_MINOR(gl_version));
 
+  LOG_INFO("Starting main loop.");
   glfwSetKeyCallback(win, glfw_key_callback);
   while (!glfwWindowShouldClose(win)) {
 
-    // Window is open
+    int width, height;
+    glfwGetFramebufferSize(win, &width, &height);
 
+    // Clear screen
+    glViewport(0, 0, width, height);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    glfwSwapBuffers(win);
     glfwPollEvents();
-    break;
   }
 
-  LOG_INFO("GLFW Window terminated. Cleaning up...");
+  LOG_INFO("GLFW Window terminated; cleaning up...");
   glfwDestroyWindow(win);
   glfwTerminate();
 
