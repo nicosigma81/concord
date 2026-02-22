@@ -34,7 +34,7 @@ int main(const int argc, const char *argv[]) {
       .vertical_resolution = 1080,
       .local_echo = 1,
   };
-  config_add_font(&conf, 16, "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf");
+  config_add_font(&conf, 20, "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf");
   config_add_font(&conf, 20, "/usr/share/fonts/TTF/Roboto-Regular.ttf");
 
   struct application app;

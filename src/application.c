@@ -150,7 +150,7 @@ void application_init(struct application *app, const struct config *conf) {
     }
   }
 
-  app->active_font = app->fonts[1];
+  app->active_font = app->fonts[0];
   LOG_MESSAGE(LOG_INFO, "Font %s %s set as active font.",
               app->active_font->family_name, app->active_font->style_name);
 

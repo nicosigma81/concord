@@ -9,23 +9,33 @@
 #include "logging.h"
 #include "shader_loader.h"
 
-static inline int generate_texture_map(const FT_Face face,
-                                       struct glyph glyphs[256]) {
+static inline void bake_glyph_texture(uint32_t *texture, uint32_t width,
+                                      uint32_t rows, uint8_t *buffer) {
 
-  // NOTE: This generates a different texture for each glyph.
+  glBindTexture(GL_TEXTURE_2D, *texture);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, width, rows, 0, GL_RED,
+               GL_UNSIGNED_BYTE, buffer);
+
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+}
+
+static inline int populate_glyph_table(struct glyph glyphs[256],
+                                       const FT_Face face) {
+
   // NOTE: With the help of https://learnopengl.com/In-Practice/Text-Rendering
 
+  // NOTE: This generates a different texture for each glyph.
   // NOTE: Preferably we would generate a single texture for the whole font
   //       bitmap.
 
   // TODO: Currently only renders ASCII characters
-  // TODO: Can separate glyph texture generation from creation of the OpenGL
-  //       texture in memory using the glyph struct data.
 
   memset(glyphs, 0, 256 * sizeof(struct glyph));
 
   FT_UInt prev_glyph = 0;
-  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   for (int i = 0; i < 256; i++) {
 
     FT_UInt glyph_id = FT_Get_Char_Index(face, (FT_ULong)i);
@@ -50,15 +60,8 @@ static inline int generate_texture_map(const FT_Face face,
 
     uint32_t texture;
     glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, face->glyph->bitmap.width,
-                 face->glyph->bitmap.rows, 0, GL_RED, GL_UNSIGNED_BYTE,
-                 face->glyph->bitmap.buffer);
-
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    bake_glyph_texture(&texture, face->glyph->bitmap.width,
+                       face->glyph->bitmap.rows, face->glyph->bitmap.buffer);
 
     glyphs[i] = (struct glyph){
         .width = face->glyph->bitmap.width,
@@ -100,7 +103,8 @@ inline void render_group_init_buffers(struct render_group *grp) {
 
 inline void render_group_load_textures(struct render_group *grp,
                                        const FT_Face face) {
-  if (!generate_texture_map(face, grp->glyph_textures)) {
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  if (!populate_glyph_table(grp->glyph_textures, face)) {
     LOG_ERR("generate_texture_map");
     abort();
   }
