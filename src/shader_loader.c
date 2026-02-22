@@ -59,7 +59,7 @@ int shader_load_from_file(uint32_t *shader_program_id,
   int err =
       load_shader_source(vertex_src_path, GL_VERTEX_SHADER, &vertex_shader_id);
   if (err) {
-    return 1;
+    return 0;
   }
 
   glCompileShader(vertex_shader_id);
@@ -67,14 +67,14 @@ int shader_load_from_file(uint32_t *shader_program_id,
   if (!compile_success) {
     glGetShaderInfoLog(vertex_shader_id, logsize, NULL, info_log);
     LOG_MESSAGE(ERROR, "glGetShaderInfoLog: %s", info_log);
-    return 1;
+    return 0;
   }
 
   uint32_t fragment_shader_id;
   err = load_shader_source(fragment_src_path, GL_FRAGMENT_SHADER,
                            &fragment_shader_id);
   if (err) {
-    return 1;
+    return 0;
   }
 
   glCompileShader(fragment_shader_id);
@@ -82,7 +82,7 @@ int shader_load_from_file(uint32_t *shader_program_id,
   if (!compile_success) {
     glGetShaderInfoLog(fragment_shader_id, logsize, NULL, info_log);
     LOG_MESSAGE(ERROR, "glGetShaderInfoLog: %s", info_log);
-    return 1;
+    return 0;
   }
 
   *shader_program_id = glCreateProgram();
@@ -93,11 +93,11 @@ int shader_load_from_file(uint32_t *shader_program_id,
   if (!compile_success) {
     glGetProgramInfoLog(*shader_program_id, logsize, NULL, info_log);
     LOG_MESSAGE(ERROR, "glGetProgramInfoLog: %s", info_log);
-    return 1;
+    return 0;
   }
 
   glDeleteShader(vertex_shader_id);
   glDeleteShader(fragment_shader_id);
 
-  return 0;
+  return 1;
 }
