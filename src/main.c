@@ -28,30 +28,6 @@ void print_args(const int argc, const char *argv[]) {
   printf("\n");
 }
 
-int font_face_set_unicode(FT_Face face) {
-  // Set unicode charmap
-  FT_CharMap matchingCharmap;
-  for (int i = 0; i < face->num_charmaps; i++) {
-    FT_CharMap charmap = face->charmaps[i];
-    if (charmap->platform_id == TT_PLATFORM_MICROSOFT &&
-        charmap->encoding_id == TT_MS_ID_UNICODE_CS) {
-      matchingCharmap = charmap;
-      break;
-    }
-  }
-
-  if (!matchingCharmap) {
-    LOG_ERR("Cannot find unicode charmap.");
-    return 1;
-  }
-  int err = FT_Set_Charmap(face, matchingCharmap);
-  if (err) {
-    LOG_ERR("FT_Set_Charmap.");
-    return 1;
-  }
-  return 0;
-}
-
 int font_face_load(FT_Face *face, const FT_Library ft_lib, const char *fname,
                    const uint32_t font_size, const uint32_t hdpi,
                    const uint32_t vdpi, const FT_Encoding enc) {
@@ -93,7 +69,7 @@ struct glyph {
   uint32_t height;
   int32_t bearing_x;
   int32_t bearing_y;
-  uint32_t advance;
+  uint32_t advance_x;
   uint32_t texture_id;
 };
 
@@ -107,6 +83,7 @@ int generate_texture_map(const FT_Face face, struct glyph glyphs[256]) {
 
   memset(glyphs, 0, 256 * sizeof(struct glyph));
 
+  FT_UInt prev_glyph = 0;
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   for (uint8_t i = 0; i < 128; i++) {
 
@@ -114,6 +91,13 @@ int generate_texture_map(const FT_Face face, struct glyph glyphs[256]) {
     int err = FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER);
     if (err) {
       return 1;
+    }
+
+    uint32_t advx = face->glyph->advance.x;
+    if (FT_HAS_KERNING(face) && prev_glyph && glyph_id) {
+      FT_Vector delta;
+      FT_Get_Kerning(face, prev_glyph, glyph_id, FT_KERNING_DEFAULT, &delta);
+      advx += (delta.x >> 6);
     }
 
     uint32_t texture;
@@ -133,10 +117,33 @@ int generate_texture_map(const FT_Face face, struct glyph glyphs[256]) {
         .height = face->glyph->bitmap.rows,
         .bearing_x = face->glyph->bitmap_left,
         .bearing_y = face->glyph->bitmap_top,
-        .advance = face->glyph->advance.x,
+        .advance_x = advx,
         .texture_id = texture,
     };
   }
+
+  return 0;
+}
+
+int opengl_prepare_text_rendering(uint32_t *VAO, uint32_t *VBO) {
+
+  // Enable blending
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+  // Set up buffers for text rendering
+  glGenVertexArrays(1, VAO);
+  glGenBuffers(1, VBO);
+  glBindVertexArray(*VAO);
+  glBindBuffer(GL_ARRAY_BUFFER, *VBO);
+
+  glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 6 * 4, NULL, GL_DYNAMIC_DRAW);
+
+  glEnableVertexAttribArray(0);
+  glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
+
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glBindVertexArray(0);
 
   return 0;
 }
@@ -146,7 +153,6 @@ void render_text(const uint32_t shader_program, uint32_t vao, uint32_t vbo,
                  float y, float scale) {
 
   // NOTE: With the help of https://learnopengl.com/In-Practice/Text-Rendering
-
   // Set text color
   glUniform3f(glGetUniformLocation(shader_program, "color"), 1.0f, 1.0f, 1.0f);
 
@@ -177,7 +183,7 @@ void render_text(const uint32_t shader_program, uint32_t vao, uint32_t vbo,
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 
-    x += (gp.advance >> 6) * scale;
+    x += (gp.advance_x >> 6) * scale;
   }
   glBindVertexArray(0);
   glBindTexture(GL_TEXTURE_2D, 0);
@@ -201,25 +207,6 @@ int main(const int argc, const char *argv[]) {
     exitError("Free Type library initialization.");
   }
   LOG_INFO("Initialized FreeType2 library.");
-
-  // Load some fonts
-  const uint32_t screen_dpi = 96;
-
-  FT_Face roboto_regular;
-  err = font_face_load(&roboto_regular, ft_library,
-                       "/usr/share/fonts/TTF/Roboto-Regular.ttf", 24,
-                       screen_dpi, screen_dpi, FT_ENCODING_UNICODE);
-  if (err) {
-    exitError("Cannot load Roboto Regular.");
-  }
-
-  FT_Face jet_brains_mono;
-  err = font_face_load(&jet_brains_mono, ft_library,
-                       "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf", 16,
-                       screen_dpi, screen_dpi, FT_ENCODING_UNICODE);
-  if (err) {
-    exitError("Cannot load JetBrainsMono Regular.");
-  }
 
   // ----- Initialize GLFW -----
   if (!glfwInit()) {
@@ -251,11 +238,14 @@ int main(const int argc, const char *argv[]) {
               GLAD_VERSION_MINOR(gl_version));
 
   // ----- Prepare OpenGL context -----
-  // Generate glyph textures
-  struct glyph roboto_glyph_textures[256];
-  err = generate_texture_map(roboto_regular, roboto_glyph_textures);
+  // Load some fonts
+  const uint32_t screen_dpi = 96;
+  FT_Face jet_brains_mono;
+  err = font_face_load(&jet_brains_mono, ft_library,
+                       "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf", 16,
+                       screen_dpi, screen_dpi, FT_ENCODING_UNICODE);
   if (err) {
-    exit(EXIT_FAILURE);
+    exitError("Cannot load JetBrainsMono Regular.");
   }
 
   struct glyph jbmono_glyph_textures[256];
@@ -264,7 +254,6 @@ int main(const int argc, const char *argv[]) {
     exit(EXIT_FAILURE);
   }
 
-  FT_Done_Face(roboto_regular);
   FT_Done_Face(jet_brains_mono);
   FT_Done_FreeType(ft_library);
 
@@ -276,28 +265,16 @@ int main(const int argc, const char *argv[]) {
   err = shader_load_from_file(&shader_program, vertex_shader_path,
                               fragment_shader_path);
   if (err) {
-    exit(EXIT_FAILURE);
+    return 1;
   }
   LOG_INFO("Compiled shaders.");
 
-  // Enable blending
-  glEnable(GL_BLEND);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-  // Set up buffers for text rendering
-  uint32_t VAO, VBO;
-  glGenVertexArrays(1, &VAO);
-  glGenBuffers(1, &VBO);
-  glBindVertexArray(VAO);
-  glBindBuffer(GL_ARRAY_BUFFER, VBO);
-
-  glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 6 * 4, NULL, GL_DYNAMIC_DRAW);
-
-  glEnableVertexAttribArray(0);
-  glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), (void *)0);
-
-  glBindBuffer(GL_ARRAY_BUFFER, 0);
-  glBindVertexArray(0);
+  uint32_t VBO, VAO;
+  err = opengl_prepare_text_rendering(&VAO, &VBO);
+  if (err) {
+    exit(EXIT_FAILURE);
+  }
+  LOG_INFO("Set up buffers.");
 
   // ----- Run main loop -----
   LOG_INFO("Starting main loop.");
@@ -310,27 +287,20 @@ int main(const int argc, const char *argv[]) {
     glViewport(0, 0, width, height);
     glClear(GL_COLOR_BUFFER_BIT);
 
+    // Use text shader
+    glUseProgram(shader_program);
+
     // Set orthographic view
-    // [ a 0 0 0 ]
-    // [ 0 b 0 0 ]
-    // [ 0 0 1 0 ]
-    // [ 0 0 0 1 ]
     const float orth_proj[4 * 4] = {
         2.0 / width, 0.0f,         0.0f, 0.0f, //
         0.0f,        2.0 / height, 0.0f, 0.0f, //
         0.0f,        0.0f,         1.0f, 0.0f, //
         -1.0f,       -1.0f,        0.0f, 1.0f  //
     };
-    glUseProgram(shader_program);
     glUniformMatrix4fv(glGetUniformLocation(shader_program, "projection"), 1,
                        GL_FALSE, orth_proj);
-    if (glGetError() != GL_NO_ERROR) {
-      exitError("glUniformMatrix4fv.");
-    }
 
     // Render line of text
-    render_text(shader_program, VAO, VBO, roboto_glyph_textures,
-                "Roboto Regular", 470, 390, 1);
     render_text(shader_program, VAO, VBO, jbmono_glyph_textures,
                 "JetBrainsMono Regular", 870, 539, 1);
 
