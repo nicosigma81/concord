@@ -8,21 +8,15 @@
 
 #include "base.h"
 
-struct glyph {
-  uint32_t width;
-  uint32_t height;
-  int32_t bearing_x;
-  int32_t bearing_y;
-  uint32_t advance_x;
-  uint32_t texture_id;
-};
-
 struct render_group {
+  FT_Face face;
   uint32_t VAO;
   uint32_t VBO;
   uint32_t shader_program;
-  struct glyph glyph_textures[256];
 };
+
+void glyph_cache_init();
+void glyph_cache_free();
 
 void render_group_init_shaders(struct render_group *grp);
 void render_group_init_buffers(struct render_group *grp);

@@ -172,11 +172,16 @@ void application_init(struct application *app, const struct config *conf) {
   }
   LOG_MESSAGE(LOG_INFO, "Loaded OpenGL %d.%d", GLAD_VERSION_MAJOR(gl_version),
               GLAD_VERSION_MINOR(gl_version));
+
+  // ------ Initialize glyph cache ------
+  glyph_cache_init();
+  LOG_INFO("Initialized glyph cache.");
 }
 
 void application_free(struct application *app) {
 
   LOG_INFO("Cleaning up...");
+  glyph_cache_free();
   input_buf_free();
 
   glfwDestroyWindow(app->window);
