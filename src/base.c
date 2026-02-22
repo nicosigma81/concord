@@ -19,6 +19,13 @@ void string_from_cstr(string_t *str, const char *cstr) {
   memcpy(str->bytes, cstr, str->len + 1);
 }
 
+void string_from_bytes(string_t *str, const size_t num, const char *bytes) {
+  str->len = num;
+  str->bytes = malloc_chk(num + 1);
+  memcpy(str->bytes, bytes, num);
+  str->bytes[num] = '\0';
+}
+
 void string_as_view(string_t *str, char *cstr) {
   str->len = strlen(cstr);
   str->bytes = cstr;

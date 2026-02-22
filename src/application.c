@@ -6,16 +6,10 @@
 #include <GLFW/glfw3.h>
 
 #include "application.h"
+#include "base.h"
+#include "glyph.h"
 #include "logging.h"
-
-static void glfw_error_callback(int error, const char *msg) { LOG_ERR(msg); }
-
-static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
-                              int action, int mods) {
-  if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) {
-    glfwSetWindowShouldClose(win, GLFW_TRUE);
-  }
-}
+#include "util.h"
 
 inline static int font_set_size(FT_Face face, const uint32_t font_size,
                                 const float xscale, const float yscale) {
@@ -60,6 +54,48 @@ int application_load_font(struct application *app, const char *fname,
   return 1;
 }
 
+// FIXME:
+static int g_nrows;
+static int g_ncols;
+static int g_crow;
+static int g_ccol;
+static size_t g_sbuf_size;
+static uint32_t *g_sbuf;
+
+static void glfw_error_callback(int error, const char *msg) { LOG_ERR(msg); }
+
+static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
+                              int action, int mods) {
+  if (action == GLFW_PRESS) {
+    switch (key) {
+    case GLFW_KEY_ESCAPE:
+      glfwSetWindowShouldClose(win, GLFW_TRUE);
+      break;
+    case GLFW_KEY_ENTER:
+      if (g_crow + 1 < g_nrows) {
+        g_ccol = 0;
+        g_crow++;
+      }
+      break;
+    case GLFW_KEY_BACKSPACE:
+      if (g_ccol > 0) {
+        int idx = (--g_ccol) + g_ncols * g_crow;
+        g_sbuf[idx] = 0;
+      }
+      break;
+    default:
+      break;
+    }
+  }
+}
+
+static void glfw_char_callback(GLFWwindow *win, unsigned int codepoint) {
+  uint32_t idx = g_ccol + g_ncols * g_crow;
+  g_sbuf[idx] = codepoint;
+  LOG_MESSAGE(LOG_INFO, "'%c' written at (%d,%d)", codepoint, g_ccol, g_crow);
+  g_ccol++;
+}
+
 void application_init(struct application *app, const struct config *conf) {
 
   // ----- Initialize logging -----
@@ -96,7 +132,9 @@ void application_init(struct application *app, const struct config *conf) {
     abort();
   }
   glfwMakeContextCurrent(app->window);
+
   glfwSetKeyCallback(app->window, glfw_key_callback);
+  glfwSetCharCallback(app->window, glfw_char_callback);
 
   glfwGetWindowContentScale(app->window, &app->win_xscale, &app->win_yscale);
   LOG_INFO("GLFW Window created.");
@@ -106,6 +144,18 @@ void application_init(struct application *app, const struct config *conf) {
     LOG_MESSAGE(LOG_ERROR, "Cannot load font from path %s.", conf->font_path);
     exit(EXIT_FAILURE);
   }
+
+  // TODO: Update these values and app window dimensions upon window resizing
+  g_crow = 0;
+  g_ccol = 0;
+  g_ncols = 64 * app->win_width / app->font_face->size->metrics.max_advance;
+  g_nrows = 64 * app->win_height / app->font_face->size->metrics.height;
+  g_sbuf_size = g_nrows * (g_ncols + 1);
+  g_sbuf = malloc_chk(g_sbuf_size * sizeof(uint32_t));
+  memset(g_sbuf, 0, g_sbuf_size);
+
+  LOG_MESSAGE(LOG_INFO, "Terminal window has %d rows, %d cols.", g_nrows,
+              g_ncols);
 
   // ----- Initialize OpenGL Loader -----
   int gl_version = gladLoadGL(glfwGetProcAddress);
@@ -118,9 +168,58 @@ void application_init(struct application *app, const struct config *conf) {
 }
 
 void application_free(struct application *app) {
+
+  LOG_INFO("Cleaning up...");
+  free(g_sbuf);
+
   glfwDestroyWindow(app->window);
   glfwTerminate();
 
   FT_Done_Face(app->font_face);
   FT_Done_FreeType(app->ft_library);
+}
+
+void application_run(struct application *app) {
+
+  // Initialize render group
+  struct render_group grp;
+  render_group_load_textures(&grp, app->font_face);
+  render_group_init_shaders(&grp);
+  render_group_init_buffers(&grp);
+
+  // Enable blending
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+  // ----- Run main loop -----
+  LOG_INFO("Starting main loop.");
+  double prev_frame_time = 0;
+  while (!glfwWindowShouldClose(app->window)) {
+    int width, height;
+    glfwGetFramebufferSize(app->window, &width, &height);
+
+    // Clear screen
+    glViewport(0, 0, width, height);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    // Render line of text
+    glUseProgram(grp.shader_program);
+    render_group_set_view(&grp, width, height);
+
+    const int delta_y = app->font_face->size->metrics.height / 64;
+    for (int row = 0; row < g_nrows; row++) {
+      uint32_t *row_ptr = &g_sbuf[row * g_ncols];
+      int ypos = app->win_height - delta_y * (row + 1);
+      render_text(&grp, g_ncols, row_ptr, 0, ypos, 1);
+    }
+
+    glfwSwapBuffers(app->window);
+    glfwPollEvents();
+
+    double frame_time = glfwGetTime();
+    LOG_MESSAGE(LOG_DEBUG, "%.0f mspf", 1000 * (frame_time - prev_frame_time));
+    prev_frame_time = frame_time;
+  }
+
+  LOG_INFO("GLFW Window terminated.");
 }

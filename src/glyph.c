@@ -119,8 +119,9 @@ inline void render_group_set_view(const struct render_group *grp,
                      GL_FALSE, orth_proj);
 }
 
-inline void render_text(const struct render_group *grp, const char *text,
-                        float x, float y, float scale) {
+inline void render_text(const struct render_group *grp, const size_t maxn,
+                        const uint32_t *codepoitns, float x, float y,
+                        float scale) {
 
   // NOTE: With the help of https://learnopengl.com/In-Practice/Text-Rendering
   // Set text color
@@ -130,9 +131,17 @@ inline void render_text(const struct render_group *grp, const char *text,
   glActiveTexture(GL_TEXTURE0);
   glBindVertexArray(grp->VAO);
 
-  for (int i = 0; i < strlen(text); i++) {
+  int idx = 0;
+  uint32_t codept;
+  while ((codept = codepoitns[idx]) != 0 && idx < maxn) {
 
-    struct glyph gp = grp->glyph_textures[(uint8_t)text[i]];
+    // NOTE: Can only do ascii for now.
+    if (codept >= 256) {
+      idx++;
+      continue;
+    }
+
+    struct glyph gp = grp->glyph_textures[(uint8_t)codept];
 
     // Create two triangles to render a rectangle bounding the bitmap
     float wd = gp.width * scale;
@@ -155,6 +164,7 @@ inline void render_text(const struct render_group *grp, const char *text,
     glDrawArrays(GL_TRIANGLES, 0, 6);
 
     x += (gp.advance_x >> 6) * scale;
+    idx++;
   }
   glBindVertexArray(0);
   glBindTexture(GL_TEXTURE_2D, 0);

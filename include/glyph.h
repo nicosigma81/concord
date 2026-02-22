@@ -6,6 +6,8 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
+#include "base.h"
+
 struct glyph {
   uint32_t width;
   uint32_t height;
@@ -28,7 +30,7 @@ void render_group_load_textures(struct render_group *grp, const FT_Face face);
 void render_group_set_view(const struct render_group *grp, const double w,
                            const double h);
 
-void render_text(const struct render_group *grp, const char *text, float x,
-                 float y, float scale);
+void render_text(const struct render_group *grp, const size_t len,
+                 const uint32_t *codepoitns, float x, float y, float scale);
 
 #endif

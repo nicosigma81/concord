@@ -12,6 +12,7 @@ struct application {
   float win_xscale;
   float win_yscale;
   GLFWwindow *window;
+
   FT_Library ft_library;
   FT_Face font_face;
 };
@@ -28,5 +29,7 @@ void application_free(struct application *app);
 
 int application_load_font(struct application *app, const char *fname,
                           const uint32_t font_size, const FT_Encoding enc);
+
+void application_run(struct application *app);
 
 #endif
