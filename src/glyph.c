@@ -119,53 +119,37 @@ inline void render_group_set_view(const struct render_group *grp,
                      GL_FALSE, orth_proj);
 }
 
-inline void render_text(const struct render_group *grp, const size_t maxn,
-                        const uint32_t *codepoitns, float x, float y,
-                        float scale) {
+inline void render_glyph(const struct render_group *grp, const uint32_t codept,
+                         float *x, float *y, float scale) {
 
   // NOTE: With the help of https://learnopengl.com/In-Practice/Text-Rendering
-  // Set text color
-  glUniform3f(glGetUniformLocation(grp->shader_program, "color"), 1.0f, 1.0f,
-              1.0f);
 
-  glActiveTexture(GL_TEXTURE0);
-  glBindVertexArray(grp->VAO);
-
-  int idx = 0;
-  uint32_t codept;
-  while ((codept = codepoitns[idx]) != 0 && idx < maxn) {
-
-    // NOTE: Can only do ascii for now.
-    if (codept >= 256) {
-      idx++;
-      continue;
-    }
-
-    struct glyph gp = grp->glyph_textures[(uint8_t)codept];
-
-    // Create two triangles to render a rectangle bounding the bitmap
-    float wd = gp.width * scale;
-    float ht = gp.height * scale;
-    float xp = x + gp.bearing_x * scale;
-    float yp = y - (ht - gp.bearing_y * scale);
-    float vertices[6][4] = {
-        {xp, yp + ht, 0.0f, 0.0f},      //
-        {xp, yp, 0.0f, 1.0f},           //
-        {xp + wd, yp, 1.0f, 1.0f},      //
-        {xp, yp + ht, 0.0f, 0.0f},      //
-        {xp + wd, yp, 1.0f, 1.0f},      //
-        {xp + wd, yp + ht, 1.0f, 0.0f}, //
-    };
-
-    glBindTexture(GL_TEXTURE_2D, gp.texture_id);
-    glBindBuffer(GL_ARRAY_BUFFER, grp->VBO);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
-
-    x += (gp.advance_x >> 6) * scale;
-    idx++;
+  // NOTE: Can only do ascii for now.
+  if (codept >= 256) {
+    return;
   }
-  glBindVertexArray(0);
-  glBindTexture(GL_TEXTURE_2D, 0);
+
+  struct glyph gp = grp->glyph_textures[(uint8_t)codept];
+
+  // Create two triangles to render a rectangle bounding the bitmap
+  float wd = gp.width * scale;
+  float ht = gp.height * scale;
+  float xp = *x + gp.bearing_x * scale;
+  float yp = *y - (ht - gp.bearing_y * scale);
+  float vertices[6][4] = {
+      {xp, yp + ht, 0.0f, 0.0f},      //
+      {xp, yp, 0.0f, 1.0f},           //
+      {xp + wd, yp, 1.0f, 1.0f},      //
+      {xp, yp + ht, 0.0f, 0.0f},      //
+      {xp + wd, yp, 1.0f, 1.0f},      //
+      {xp + wd, yp + ht, 1.0f, 0.0f}, //
+  };
+
+  glBindTexture(GL_TEXTURE_2D, gp.texture_id);
+  glBindBuffer(GL_ARRAY_BUFFER, grp->VBO);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glDrawArrays(GL_TRIANGLES, 0, 6);
+
+  *x += (gp.advance_x >> 6) * scale;
 }

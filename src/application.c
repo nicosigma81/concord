@@ -6,13 +6,14 @@
 #include <GLFW/glfw3.h>
 
 #include "application.h"
-#include "base.h"
 #include "glyph.h"
+#include "input_buffer.h"
 #include "logging.h"
-#include "util.h"
 
-inline static int font_set_size(FT_Face face, const uint32_t font_size,
-                                const float xscale, const float yscale) {
+static int g_lecho;
+
+inline static int _font_set_size(FT_Face face, const uint32_t font_size,
+                                 const float xscale, const float yscale) {
 
   uint32_t nominal_dpi = 72;
   uint32_t font_size_inches = font_size * 72;
@@ -29,38 +30,36 @@ inline static int font_set_size(FT_Face face, const uint32_t font_size,
 
 int application_load_font(struct application *app, const char *fname,
                           const uint32_t font_size, const FT_Encoding enc) {
-  int err = FT_New_Face(app->ft_library, fname, 0, &app->font_face);
+
+  if (app->num_fonts + 1 >= MAX_FONT_NUMBER) {
+    LOG_ERR("Maximum number of fonts loaded.");
+    return 0;
+  }
+
+  FT_Face next_font;
+  int err = FT_New_Face(app->ft_library, fname, 0, &next_font);
   if (err) {
     LOG_ERR("FT_New_Face.");
     return 0;
   }
-  LOG_MESSAGE(
-      LOG_INFO,
-      "FreeType: Font face Roboto-Regular loaded; has %ld faces, %ld glyphs.",
-      app->font_face->num_faces, app->font_face->num_glyphs);
+  LOG_MESSAGE(LOG_INFO, "FreeType: Font face %s %s loaded; %ld glyphs.",
+              next_font->family_name, next_font->style_name,
+              next_font->num_glyphs);
 
-  err = FT_Select_Charmap(app->font_face, enc);
+  err = FT_Select_Charmap(next_font, enc);
   if (err) {
     LOG_ERR("FT_Select_Charmap.");
     return 0;
   }
 
-  if (!font_set_size(app->font_face, font_size, app->win_xscale,
-                     app->win_yscale)) {
+  if (!_font_set_size(next_font, font_size, app->win_xscale, app->win_yscale)) {
     LOG_ERR("font_set_size");
     return 0;
   }
+  app->fonts[app->num_fonts++] = next_font;
 
   return 1;
 }
-
-// FIXME:
-static int g_nrows;
-static int g_ncols;
-static int g_crow;
-static int g_ccol;
-static size_t g_sbuf_size;
-static uint32_t *g_sbuf;
 
 static void glfw_error_callback(int error, const char *msg) { LOG_ERR(msg); }
 
@@ -72,15 +71,16 @@ static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
       glfwSetWindowShouldClose(win, GLFW_TRUE);
       break;
     case GLFW_KEY_ENTER:
-      if (g_crow + 1 < g_nrows) {
-        g_ccol = 0;
-        g_crow++;
+      if (g_lecho) {
+        input_buf_push_codepoint('\n');
+        input_buf_push_codepoint('\r');
+        return;
       }
       break;
     case GLFW_KEY_BACKSPACE:
-      if (g_ccol > 0) {
-        int idx = (--g_ccol) + g_ncols * g_crow;
-        g_sbuf[idx] = 0;
+      if (g_lecho) {
+        input_buf_push_codepoint('\b');
+        return;
       }
       break;
     default:
@@ -90,10 +90,10 @@ static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
 }
 
 static void glfw_char_callback(GLFWwindow *win, unsigned int codepoint) {
-  uint32_t idx = g_ccol + g_ncols * g_crow;
-  g_sbuf[idx] = codepoint;
-  LOG_MESSAGE(LOG_INFO, "'%c' written at (%d,%d)", codepoint, g_ccol, g_crow);
-  g_ccol++;
+  if (g_lecho) {
+    input_buf_push_codepoint(codepoint);
+    return;
+  }
 }
 
 void application_init(struct application *app, const struct config *conf) {
@@ -101,7 +101,6 @@ void application_init(struct application *app, const struct config *conf) {
   // ----- Initialize logging -----
   log_set_level(LOG_INFO);
   log_set_output(stderr);
-  LOG_DBG("Log level test!");
   LOG_INFO("Logging initialized.");
 
   // ----- Initialize FreeType2 -----
@@ -139,23 +138,31 @@ void application_init(struct application *app, const struct config *conf) {
   glfwGetWindowContentScale(app->window, &app->win_xscale, &app->win_yscale);
   LOG_INFO("GLFW Window created.");
 
-  if (!application_load_font(app, conf->font_path, conf->font_size,
-                             FT_ENCODING_UNICODE)) {
-    LOG_MESSAGE(LOG_ERROR, "Cannot load font from path %s.", conf->font_path);
-    exit(EXIT_FAILURE);
+  // ----- Load some fonts -----
+  char *font_path;
+  app->num_fonts = 0;
+  while ((font_path = conf->font_paths[app->num_fonts]) != NULL) {
+    LOG_MESSAGE(LOG_INFO, "Loading font from %s.", font_path);
+    if (!application_load_font(app, font_path, conf->font_sizes[app->num_fonts],
+                               FT_ENCODING_UNICODE)) {
+      LOG_MESSAGE(LOG_ERROR, "Cannot load font from path %s.", font_path);
+      exit(EXIT_FAILURE);
+    }
   }
 
-  // TODO: Update these values and app window dimensions upon window resizing
-  g_crow = 0;
-  g_ccol = 0;
-  g_ncols = 64 * app->win_width / app->font_face->size->metrics.max_advance;
-  g_nrows = 64 * app->win_height / app->font_face->size->metrics.height;
-  g_sbuf_size = g_nrows * (g_ncols + 1);
-  g_sbuf = malloc_chk(g_sbuf_size * sizeof(uint32_t));
-  memset(g_sbuf, 0, g_sbuf_size);
+  app->active_font = app->fonts[1];
+  LOG_MESSAGE(LOG_INFO, "Font %s %s set as active font.",
+              app->active_font->family_name, app->active_font->style_name);
 
-  LOG_MESSAGE(LOG_INFO, "Terminal window has %d rows, %d cols.", g_nrows,
-              g_ncols);
+  // ----- Initialize Input Buffer -----
+  // TODO: Update these values and app window dimensions upon window resizing
+  g_lecho = conf->local_echo;
+  app->ncols =
+      64 * app->win_width / app->active_font->size->metrics.max_advance;
+  app->nrows = 64 * app->win_height / app->active_font->size->metrics.height;
+  LOG_MESSAGE(LOG_INFO, "Terminal window has %d rows, %d cols.", app->nrows,
+              app->ncols);
+  input_buf_init(app->nrows, app->ncols);
 
   // ----- Initialize OpenGL Loader -----
   int gl_version = gladLoadGL(glfwGetProcAddress);
@@ -170,12 +177,14 @@ void application_init(struct application *app, const struct config *conf) {
 void application_free(struct application *app) {
 
   LOG_INFO("Cleaning up...");
-  free(g_sbuf);
+  input_buf_free();
 
   glfwDestroyWindow(app->window);
   glfwTerminate();
 
-  FT_Done_Face(app->font_face);
+  for (int i = 0; i < app->num_fonts; i++) {
+    FT_Done_Face(app->fonts[i]);
+  }
   FT_Done_FreeType(app->ft_library);
 }
 
@@ -183,7 +192,7 @@ void application_run(struct application *app) {
 
   // Initialize render group
   struct render_group grp;
-  render_group_load_textures(&grp, app->font_face);
+  render_group_load_textures(&grp, app->active_font);
   render_group_init_shaders(&grp);
   render_group_init_buffers(&grp);
 
@@ -191,7 +200,7 @@ void application_run(struct application *app) {
   glEnable(GL_BLEND);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-  // ----- Run main loop -----
+  // ----- Run render loop -----
   LOG_INFO("Starting main loop.");
   double prev_frame_time = 0;
   while (!glfwWindowShouldClose(app->window)) {
@@ -202,19 +211,38 @@ void application_run(struct application *app) {
     glViewport(0, 0, width, height);
     glClear(GL_COLOR_BUFFER_BIT);
 
-    // Render line of text
+    // Render glyphs
     glUseProgram(grp.shader_program);
     render_group_set_view(&grp, width, height);
 
-    const int delta_y = app->font_face->size->metrics.height / 64;
-    for (int row = 0; row < g_nrows; row++) {
-      uint32_t *row_ptr = &g_sbuf[row * g_ncols];
-      int ypos = app->win_height - delta_y * (row + 1);
-      render_text(&grp, g_ncols, row_ptr, 0, ypos, 1);
+    // Set text color
+    glUniform3f(glGetUniformLocation(grp.shader_program, "color"), 1.0f, 1.0f,
+                1.0f);
+
+    // Initialze glyph textures
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(grp.VAO);
+
+    float xpos = 0;
+    float ypos = app->win_height;
+    const int delta_y = app->active_font->size->metrics.height / 64;
+    for (int row = 0; row < app->nrows; row++) {
+      ypos -= delta_y;
+      int col = 0;
+      uint32_t codepoint;
+      while (col < app->ncols && (codepoint = input_buf_at(row, col)) != 0) {
+        render_glyph(&grp, codepoint, &xpos, &ypos, 1);
+        col++;
+      }
+      xpos = 0;
     }
 
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
     glfwSwapBuffers(app->window);
-    glfwPollEvents();
+    glfwWaitEvents();
+    // glfwPollEvents();
 
     double frame_time = glfwGetTime();
     LOG_MESSAGE(LOG_DEBUG, "%.0f mspf", 1000 * (frame_time - prev_frame_time));

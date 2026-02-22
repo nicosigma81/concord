@@ -1,5 +1,6 @@
 #include "application.h"
 #include "base.h"
+#include "logging.h"
 
 void print_args(const int argc, const char *argv[]) {
   string_t args[argc];
@@ -14,6 +15,15 @@ void print_args(const int argc, const char *argv[]) {
   printf("\n");
 }
 
+static int conf_font_no = 0;
+static inline void config_add_font(struct config *conf, int size, char *path) {
+  conf->font_sizes[conf_font_no] = size;
+  conf->font_paths[conf_font_no] = path;
+  conf->font_sizes[conf_font_no + 1] = 0;
+  conf->font_paths[conf_font_no + 1] = NULL;
+  conf_font_no++;
+}
+
 int main(const int argc, const char *argv[]) {
 
   // Handle CLI arguments
@@ -22,9 +32,10 @@ int main(const int argc, const char *argv[]) {
   struct config conf = {
       .horizontal_resolution = 1920,
       .vertical_resolution = 1080,
-      .font_size = 16,
-      .font_path = "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf",
+      .local_echo = 1,
   };
+  config_add_font(&conf, 16, "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf");
+  config_add_font(&conf, 20, "/usr/share/fonts/TTF/Roboto-Regular.ttf");
 
   struct application app;
   application_init(&app, &conf);

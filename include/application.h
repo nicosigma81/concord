@@ -6,6 +6,8 @@
 
 #include <GLFW/glfw3.h>
 
+#define MAX_FONT_NUMBER 64
+
 struct application {
   int win_width;
   int win_height;
@@ -13,15 +15,21 @@ struct application {
   float win_yscale;
   GLFWwindow *window;
 
+  int ncols;
+  int nrows;
+
   FT_Library ft_library;
-  FT_Face font_face;
+  int num_fonts;
+  FT_Face fonts[MAX_FONT_NUMBER];
+  FT_Face active_font;
 };
 
 struct config {
   int horizontal_resolution;
   int vertical_resolution;
-  int font_size;
-  char *font_path;
+  int font_sizes[MAX_FONT_NUMBER];
+  char *font_paths[MAX_FONT_NUMBER];
+  int local_echo;
 };
 
 void application_init(struct application *app, const struct config *conf);

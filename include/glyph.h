@@ -30,7 +30,7 @@ void render_group_load_textures(struct render_group *grp, const FT_Face face);
 void render_group_set_view(const struct render_group *grp, const double w,
                            const double h);
 
-void render_text(const struct render_group *grp, const size_t len,
-                 const uint32_t *codepoitns, float x, float y, float scale);
+void render_glyph(const struct render_group *grp, const uint32_t codept,
+                  float *x, float *y, float scale);
 
 #endif
