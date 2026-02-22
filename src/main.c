@@ -8,6 +8,7 @@
 
 #include "base.h"
 #include "logging.h"
+#include "shader_loader.h"
 
 void exitError(const char *msg) {
   LOG_ERR(msg);
@@ -135,70 +136,6 @@ int generate_texture_map(const FT_Face face, struct glyph glyphs[256]) {
         .advance = face->glyph->advance.x,
         .texture_id = texture,
     };
-  }
-
-  return 0;
-}
-
-static inline int opengl_compile_shaers(uint32_t *vertex_shader,
-                                        uint32_t *fragment_shader,
-                                        uint32_t *shader_program) {
-  // NOTE: With the help of https://learnopengl.com/In-Practice/Text-Rendering
-
-  const char *vertex_shader_src =
-      "#version 330 core\n"
-      "layout (location = 0) in vec4 vert;\n"
-      "out vec2 texCoords;\n"
-      "uniform mat4 projection;\n"
-      "void main() {\n"
-      "    gl_Position = projection * vec4(vert.xy, 0.0, 1.0);\n"
-      "    texCoords = vert.zw;\n"
-      "}\0";
-
-  const char *fragment_shader_src =
-      "#version 330 core\n"
-      "in vec2 texCoords;\n"
-      "out vec4 FragColor;\n"
-      "uniform sampler2D glyph;\n"
-      "uniform vec3 color;\n"
-      "void main() {\n"
-      "    vec4 sample = vec4(1.0, 1.0, 1.0, texture(glyph, texCoords).r);\n"
-      "    FragColor = vec4(color, 1.0) * sample;\n"
-      "}\0";
-
-  *vertex_shader = glCreateShader(GL_VERTEX_SHADER);
-  glShaderSource(*vertex_shader, 1, &vertex_shader_src, NULL);
-  glCompileShader(*vertex_shader);
-
-  int compile_success;
-  const size_t logsize = 512;
-  char info_log[logsize];
-  glGetShaderiv(*vertex_shader, GL_COMPILE_STATUS, &compile_success);
-  if (!compile_success) {
-    glGetShaderInfoLog(*vertex_shader, logsize, NULL, info_log);
-    LOG_MESSAGE(ERROR, "glGetShaderInfoLog: %s", info_log);
-    return 1;
-  }
-
-  *fragment_shader = glCreateShader(GL_FRAGMENT_SHADER);
-  glShaderSource(*fragment_shader, 1, &fragment_shader_src, NULL);
-  glCompileShader(*fragment_shader);
-  glGetShaderiv(*fragment_shader, GL_COMPILE_STATUS, &compile_success);
-  if (!compile_success) {
-    glGetShaderInfoLog(*fragment_shader, logsize, NULL, info_log);
-    LOG_MESSAGE(ERROR, "glGetShaderInfoLog: %s", info_log);
-    return 1;
-  }
-
-  *shader_program = glCreateProgram();
-  glAttachShader(*shader_program, *vertex_shader);
-  glAttachShader(*shader_program, *fragment_shader);
-  glLinkProgram(*shader_program);
-  glGetProgramiv(*shader_program, GL_LINK_STATUS, &compile_success);
-  if (!compile_success) {
-    glGetProgramInfoLog(*shader_program, logsize, NULL, info_log);
-    LOG_MESSAGE(ERROR, "glGetProgramInfoLog: %s", info_log);
-    return 1;
   }
 
   return 0;
@@ -332,11 +269,12 @@ int main(const int argc, const char *argv[]) {
   FT_Done_FreeType(ft_library);
 
   // Compile shaders
-  uint32_t vertex_shader;
-  uint32_t fragment_shader;
+  const char *vertex_shader_path = "data/shaders/vertex.shader";
+  const char *fragment_shader_path = "data/shaders/fragment.shader";
+
   uint32_t shader_program;
-  err =
-      opengl_compile_shaers(&vertex_shader, &fragment_shader, &shader_program);
+  err = shader_load_from_file(&shader_program, vertex_shader_path,
+                              fragment_shader_path);
   if (err) {
     exit(EXIT_FAILURE);
   }
@@ -402,9 +340,6 @@ int main(const int argc, const char *argv[]) {
 
   // ----- Cleanup ------
   LOG_INFO("GLFW Window terminated; cleaning up...");
-
-  glDeleteShader(vertex_shader);
-  glDeleteShader(fragment_shader);
 
   glfwDestroyWindow(win);
   glfwTerminate();
