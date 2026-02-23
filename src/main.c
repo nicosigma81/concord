@@ -32,14 +32,14 @@ int main(const int argc, const char *argv[]) {
   struct config conf = {
       .horizontal_resolution = 1920,
       .vertical_resolution = 1080,
-      .local_echo = 1,
+      .local_echo = 0,
   };
   config_add_font(&conf, 20, "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf");
   config_add_font(&conf, 20, "/usr/share/fonts/TTF/Roboto-Regular.ttf");
 
   struct application app;
   application_init(&app, &conf);
-  application_run(&app);
+  application_run_main(&app);
   application_free(&app);
 
   exit(EXIT_SUCCESS);

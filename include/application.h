@@ -7,6 +7,7 @@
 #include <GLFW/glfw3.h>
 
 #define MAX_FONT_NUMBER 64
+#define MAX_SL_NAME_LEN 200
 
 struct application {
   int win_width;
@@ -17,11 +18,16 @@ struct application {
 
   int ncols;
   int nrows;
+  int local_echo;
 
   FT_Library ft_library;
   int num_fonts;
   FT_Face fonts[MAX_FONT_NUMBER];
   FT_Face active_font;
+
+  int mfd;
+  size_t sln_len;
+  char sl_name[MAX_SL_NAME_LEN];
 };
 
 struct config {
@@ -38,6 +44,6 @@ void application_free(struct application *app);
 int application_load_font(struct application *app, const char *fname,
                           const uint32_t font_size, const FT_Encoding enc);
 
-void application_run(struct application *app);
+void application_run_main(struct application *app);
 
 #endif

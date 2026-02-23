@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "input_buffer.h"
 #include "logging.h"
@@ -26,6 +27,26 @@ inline void input_buf_init(const int nrows, const int ncols) {
 }
 
 inline void input_buf_free() { free(g_sbuf); }
+
+inline int input_buf_read_bytes(int fd) {
+
+  size_t bufsz = 1024;
+  char *linebuf = malloc_chk(bufsz);
+
+  ssize_t bytes_read;
+  if ((bytes_read = read(fd, linebuf, bufsz)) <= 0) {
+    return -1;
+  }
+
+  LOG_MESSAGE(LOG_INFO, "Read %lu bytes.", bytes_read);
+
+  // This is TERRIBLE but works for now
+  for (int i = 0; i < bytes_read; i++) {
+    input_buf_push_codepoint(linebuf[i]);
+  }
+
+  return bytes_read;
+}
 
 inline void input_buf_push_codepoint(uint32_t codepoint) {
   if (codepoint == (uint32_t)'\b') {

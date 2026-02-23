@@ -1,3 +1,8 @@
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
@@ -9,8 +14,9 @@
 #include "glyph.h"
 #include "input_buffer.h"
 #include "logging.h"
+#include "util.h"
 
-static int g_lecho;
+// TODO: Replace aborts with better error handling
 
 inline static int _font_set_size(FT_Face face, const uint32_t font_size,
                                  const float xscale, const float yscale) {
@@ -65,22 +71,32 @@ static void glfw_error_callback(int error, const char *msg) { LOG_ERR(msg); }
 
 static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
                               int action, int mods) {
+
+  struct application *app_ctxt = glfwGetWindowUserPointer(win);
   if (action == GLFW_PRESS) {
     switch (key) {
     case GLFW_KEY_ESCAPE:
       glfwSetWindowShouldClose(win, GLFW_TRUE);
       break;
     case GLFW_KEY_ENTER:
-      if (g_lecho) {
+      if (app_ctxt->local_echo) {
         input_buf_push_codepoint('\n');
         input_buf_push_codepoint('\r');
         return;
+      } else {
+        if (write(app_ctxt->mfd, "\r", 1) <= 0) {
+          LOG_ERR("Cannot write to master pseudoterminal device.");
+        }
       }
       break;
     case GLFW_KEY_BACKSPACE:
-      if (g_lecho) {
+      if (app_ctxt->local_echo) {
         input_buf_push_codepoint('\b');
         return;
+      } else {
+        if (write(app_ctxt->mfd, "\b", 1) <= 0) {
+          LOG_ERR("Cannot write to master pseudoterminal device.");
+        }
       }
       break;
     default:
@@ -90,9 +106,22 @@ static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
 }
 
 static void glfw_char_callback(GLFWwindow *win, unsigned int codepoint) {
-  if (g_lecho) {
+
+  struct application *app_ctxt = glfwGetWindowUserPointer(win);
+  if (app_ctxt->local_echo) {
     input_buf_push_codepoint(codepoint);
     return;
+  } else {
+    // TODO: Suould we be doing IO during a callback like this, or buffering
+    // the output and writing it later (like during a POLLOUT event)?
+    // NOTE: Endianness matters here... need to figure it out
+    char buf[4];
+    for (int i = 0; i < 4; i++) {
+      buf[i] = 0xff & (codepoint << (8 * i));
+    }
+    if (write(app_ctxt->mfd, buf, 4) <= 0) {
+      LOG_ERR("Cannot write to master pseudoterminal device.");
+    }
   }
 }
 
@@ -139,6 +168,8 @@ void application_init(struct application *app, const struct config *conf) {
   LOG_INFO("GLFW Window created.");
 
   // ----- Load some fonts -----
+  // TODO: Should be able to do this by searching available fonts on the system
+  // ...package this into a dedicated font loader that tries to do this.
   char *font_path;
   app->num_fonts = 0;
   while ((font_path = conf->font_paths[app->num_fonts]) != NULL) {
@@ -156,7 +187,7 @@ void application_init(struct application *app, const struct config *conf) {
 
   // ----- Initialize Input Buffer -----
   // TODO: Update these values and app window dimensions upon window resizing
-  g_lecho = conf->local_echo;
+  app->local_echo = conf->local_echo;
   app->ncols =
       64 * app->win_width / app->active_font->size->metrics.max_advance;
   app->nrows = 64 * app->win_height / app->active_font->size->metrics.height;
@@ -193,7 +224,45 @@ void application_free(struct application *app) {
   FT_Done_FreeType(app->ft_library);
 }
 
-void application_run(struct application *app) {
+void application_spawn_shell(struct application *app) {
+
+  // Get access to the pty device, fork a child that spawns a shell, and
+  // return as the parent.
+
+  struct termios termios_init;
+  if (tcgetattr(STDIN_FILENO, &termios_init) == -1) {
+    LOG_ERR("Cannot read original terminal settings.");
+    abort();
+  }
+
+  struct winsize sl_winsize = {
+      .ws_row = app->nrows,         //
+      .ws_col = app->ncols,         //
+      .ws_xpixel = app->win_width,  //
+      .ws_ypixel = app->win_height, //
+  };
+
+  app->sln_len = MAX_SL_NAME_LEN;
+  pid_t child_id = pty_fork(&app->mfd, app->sl_name, app->sln_len,
+                            &termios_init, &sl_winsize);
+  if (child_id == -1) {
+    LOG_ERR("Cannot fork child.");
+    abort();
+  }
+
+  if (child_id == 0) {
+    // Open a shell
+    execlp("/bin/sh", "bin/sh", (char *)NULL);
+    abort();
+  }
+
+  // NOTE: Only parent returns from this function
+}
+
+void application_run_main(struct application *app) {
+
+  // Gain access to the pty pair
+  application_spawn_shell(app);
 
   // Initialize render group
   struct render_group grp;
@@ -207,8 +276,34 @@ void application_run(struct application *app) {
 
   // ----- Run render loop -----
   LOG_INFO("Starting main loop.");
+
+  // Set ourselves as the user window pointer in glfw, so that we have access
+  // to the application context within callbacks.
+  glfwSetWindowUserPointer(app->window, app);
+
   double prev_frame_time = 0;
   while (!glfwWindowShouldClose(app->window)) {
+
+    // Poll master pseudoterminal device for possibility of IO
+    // TODO: Create an integrated event system that can handle both this
+    // and the events from glfw.
+    struct pollfd pollfds[1] = {
+        (struct pollfd){
+            .fd = app->mfd,             //
+            .events = POLLIN | POLLERR, //
+        },
+    };
+    if (poll(pollfds, 1, 0) > 0) {
+      if (pollfds[0].revents & POLLIN) {
+        input_buf_read_bytes(app->mfd);
+      }
+
+      if (pollfds[0].revents & POLLERR) {
+        LOG_ERR("POLLERR on master pty.");
+      }
+    }
+
+    // Render screen
     int width, height;
     glfwGetFramebufferSize(app->window, &width, &height);
 
