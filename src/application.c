@@ -72,56 +72,43 @@ static void glfw_error_callback(int error, const char *msg) { LOG_ERR(msg); }
 static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
                               int action, int mods) {
 
-  struct application *app_ctxt = glfwGetWindowUserPointer(win);
+  char ctrl;
   if (action == GLFW_PRESS) {
     switch (key) {
     case GLFW_KEY_ESCAPE:
       glfwSetWindowShouldClose(win, GLFW_TRUE);
       break;
     case GLFW_KEY_ENTER:
-      if (app_ctxt->local_echo) {
-        input_buf_push_codepoint('\n');
-        input_buf_push_codepoint('\r');
-        return;
-      } else {
-        if (write(app_ctxt->mfd, "\r", 1) <= 0) {
-          LOG_ERR("Cannot write to master pseudoterminal device.");
-        }
-      }
+      ctrl = '\r';
       break;
     case GLFW_KEY_BACKSPACE:
-      if (app_ctxt->local_echo) {
-        input_buf_push_codepoint('\b');
-        return;
-      } else {
-        if (write(app_ctxt->mfd, "\b", 1) <= 0) {
-          LOG_ERR("Cannot write to master pseudoterminal device.");
-        }
-      }
+      ctrl = '\b';
       break;
     default:
       break;
     }
+  }
+
+  struct application *app_ctxt = glfwGetWindowUserPointer(win);
+  if (write(app_ctxt->mfd, &ctrl, 1) <= 0) {
+    LOG_MESSAGE(LOG_ERROR, "Cannot write '%c' to master pseudoterminal device.",
+                ctrl);
   }
 }
 
 static void glfw_char_callback(GLFWwindow *win, unsigned int codepoint) {
 
   struct application *app_ctxt = glfwGetWindowUserPointer(win);
-  if (app_ctxt->local_echo) {
-    input_buf_push_codepoint(codepoint);
-    return;
-  } else {
-    // TODO: Suould we be doing IO during a callback like this, or buffering
-    // the output and writing it later (like during a POLLOUT event)?
-    // NOTE: Endianness matters here... need to figure it out
-    char buf[4];
-    for (int i = 0; i < 4; i++) {
-      buf[i] = 0xff & (codepoint << (8 * i));
-    }
-    if (write(app_ctxt->mfd, buf, 4) <= 0) {
-      LOG_ERR("Cannot write to master pseudoterminal device.");
-    }
+  // TODO: Suould we be doing IO during a callback like this, or buffering
+  // the output and writing it later (like during a POLLOUT event)?
+
+  // NOTE: Endianness matters here...
+  char buf[4];
+  for (int i = 0; i < 4; i++) {
+    buf[i] = 0xff & (codepoint << (8 * i));
+  }
+  if (write(app_ctxt->mfd, buf, 4) <= 0) {
+    LOG_ERR("Cannot write to master pseudoterminal device.");
   }
 }
 
@@ -187,7 +174,6 @@ void application_init(struct application *app, const struct config *conf) {
 
   // ----- Initialize Input Buffer -----
   // TODO: Update these values and app window dimensions upon window resizing
-  app->local_echo = conf->local_echo;
   app->ncols =
       64 * app->win_width / app->active_font->size->metrics.max_advance;
   app->nrows = 64 * app->win_height / app->active_font->size->metrics.height;

@@ -18,7 +18,6 @@ struct application {
 
   int ncols;
   int nrows;
-  int local_echo;
 
   FT_Library ft_library;
   int num_fonts;
@@ -35,7 +34,6 @@ struct config {
   int vertical_resolution;
   int font_sizes[MAX_FONT_NUMBER];
   char *font_paths[MAX_FONT_NUMBER];
-  int local_echo;
 };
 
 void application_init(struct application *app, const struct config *conf);
