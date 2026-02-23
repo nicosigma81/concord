@@ -6,32 +6,24 @@
 #include "logging.h"
 #include "util.h"
 
-static int g_crow;
-static int g_ccol;
+inline void input_buf_init(struct input_buffer *ibuf, const int nrows,
+                           const int ncols) {
 
-static int g_nrows;
-static int g_ncols;
-static size_t g_sbuf_size;
+  ibuf->crow = 0;
+  ibuf->ccol = 0;
 
-static int g_top_row;
-static uint32_t *g_sbuf;
+  ibuf->ncols = ncols;
+  ibuf->nrows = nrows;
+  ibuf->top_row = 0;
 
-inline void input_buf_init(const int nrows, const int ncols) {
-  g_crow = 0;
-  g_ccol = 0;
-
-  g_ncols = ncols;
-  g_nrows = nrows;
-  g_top_row = 0;
-
-  g_sbuf_size = g_nrows * (g_ncols + 1);
-  g_sbuf = malloc_chk(g_sbuf_size * sizeof(uint32_t));
-  memset(g_sbuf, 0, g_sbuf_size);
+  ibuf->sbuf_size = ibuf->nrows * (ibuf->ncols + 1);
+  ibuf->sbuf = malloc_chk(ibuf->sbuf_size * sizeof(uint32_t));
+  memset(ibuf->sbuf, 0, ibuf->sbuf_size);
 }
 
-inline void input_buf_free() { free(g_sbuf); }
+inline void input_buf_free(struct input_buffer *ibuf) { free(ibuf->sbuf); }
 
-inline int input_buf_read_bytes(int fd) {
+inline int input_buf_read_bytes(struct input_buffer *ibuf, int fd) {
 
   size_t bufsz = 1024;
   char *linebuf = malloc_chk(bufsz);
@@ -45,50 +37,51 @@ inline int input_buf_read_bytes(int fd) {
 
   // This is TERRIBLE but works for now
   for (int i = 0; i < bytes_read; i++) {
-    input_buf_push_codepoint(linebuf[i]);
+    input_buf_push_codepoint(ibuf, linebuf[i]);
   }
 
   return bytes_read;
 }
 
-static inline int get_idx(int row, int col) {
-  return col + g_ncols * ((row + g_top_row) % g_nrows);
+static inline int get_idx(struct input_buffer *ibuf, int row, int col) {
+  return col + ibuf->ncols * ((row + ibuf->top_row) % ibuf->nrows);
 }
 
-inline uint32_t input_buf_at(int row, int col) {
-  return g_sbuf[get_idx(row, col)];
+inline uint32_t input_buf_at(struct input_buffer *ibuf, int row, int col) {
+  return ibuf->sbuf[get_idx(ibuf, row, col)];
 }
 
-inline void input_buf_push_codepoint(uint32_t codepoint) {
+inline void input_buf_push_codepoint(struct input_buffer *ibuf,
+                                     uint32_t codepoint) {
 
   if (codepoint == (uint32_t)'\b') {
-    if (g_ccol > 0) {
-      g_ccol--;
+    if (ibuf->ccol > 0) {
+      ibuf->ccol--;
     }
     return;
   }
 
   if (codepoint == (uint32_t)'\r') {
-    g_ccol = 0;
+    ibuf->ccol = 0;
     return;
   }
 
   if (codepoint == (uint32_t)'\n') {
-    if (g_crow + 1 < g_nrows) {
-      g_crow++;
+    if (ibuf->crow + 1 < ibuf->nrows) {
+      ibuf->crow++;
     } else {
-      g_top_row++;
+      ibuf->top_row++;
     }
     return;
   }
 
-  int idx = get_idx(g_crow, g_ccol);
-  g_sbuf[idx] = codepoint;
+  int idx = get_idx(ibuf, ibuf->crow, ibuf->ccol);
+  ibuf->sbuf[idx] = codepoint;
   LOG_MESSAGE(LOG_DEBUG, "Input buffer: '%c' written at (%d,%d)", codepoint,
-              g_ccol, g_crow);
+              ibuf->ccol, ibuf->crow);
 
   // TODO: Wrap
-  if (g_ccol < g_ncols - 1) {
-    g_ccol++;
+  if (ibuf->ccol < ibuf->ncols - 1) {
+    ibuf->ccol++;
   }
 }

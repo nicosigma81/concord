@@ -6,6 +6,8 @@
 
 #include <GLFW/glfw3.h>
 
+#include "input_buffer.h"
+
 #define MAX_FONT_NUMBER 64
 #define MAX_SL_NAME_LEN 200
 
@@ -16,13 +18,12 @@ struct application {
   float win_yscale;
   GLFWwindow *window;
 
-  int ncols;
-  int nrows;
-
   FT_Library ft_library;
   int num_fonts;
   FT_Face fonts[MAX_FONT_NUMBER];
   FT_Face active_font;
+
+  struct input_buffer ibuf;
 
   int mfd;
   size_t sln_len;

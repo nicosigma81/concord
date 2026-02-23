@@ -174,12 +174,11 @@ void application_init(struct application *app, const struct config *conf) {
 
   // ----- Initialize Input Buffer -----
   // TODO: Update these values and app window dimensions upon window resizing
-  app->ncols =
-      64 * app->win_width / app->active_font->size->metrics.max_advance;
-  app->nrows = 64 * app->win_height / app->active_font->size->metrics.height;
-  LOG_MESSAGE(LOG_INFO, "Terminal window has %d rows, %d cols.", app->nrows,
-              app->ncols);
-  input_buf_init(app->nrows, app->ncols);
+  int ncols = 64 * app->win_width / app->active_font->size->metrics.max_advance;
+  int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
+  LOG_MESSAGE(LOG_INFO, "Terminal window has %d rows, %d cols.", nrows, ncols);
+
+  input_buf_init(&app->ibuf, nrows, ncols);
 
   // ----- Initialize OpenGL Loader -----
   int gl_version = gladLoadGL(glfwGetProcAddress);
@@ -199,7 +198,7 @@ void application_free(struct application *app) {
 
   LOG_INFO("Cleaning up...");
   glyph_cache_free();
-  input_buf_free();
+  input_buf_free(&app->ibuf);
 
   glfwDestroyWindow(app->window);
   glfwTerminate();
@@ -222,8 +221,8 @@ void application_spawn_shell(struct application *app) {
   }
 
   struct winsize sl_winsize = {
-      .ws_row = app->nrows,         //
-      .ws_col = app->ncols,         //
+      .ws_row = app->ibuf.nrows,    //
+      .ws_col = app->ibuf.ncols,    //
       .ws_xpixel = app->win_width,  //
       .ws_ypixel = app->win_height, //
   };
@@ -286,7 +285,7 @@ void application_run_main(struct application *app) {
     };
     if (poll(pollfds, 1, 0) > 0) {
       if (pollfds[0].revents & POLLIN) {
-        input_buf_read_bytes(app->mfd);
+        input_buf_read_bytes(&app->ibuf, app->mfd);
       }
 
       if (pollfds[0].revents & POLLERR) {
@@ -317,11 +316,12 @@ void application_run_main(struct application *app) {
     float xpos = 0;
     float ypos = app->win_height;
     const int delta_y = app->active_font->size->metrics.height / 64;
-    for (int row = 0; row < app->nrows; row++) {
+    for (int row = 0; row < app->ibuf.nrows; row++) {
       ypos -= delta_y;
       int col = 0;
       uint32_t codepoint;
-      while (col < app->ncols && (codepoint = input_buf_at(row, col)) != 0) {
+      while (col < app->ibuf.ncols &&
+             (codepoint = input_buf_at(&app->ibuf, row, col)) != 0) {
         render_glyph(&grp, codepoint, &xpos, &ypos, 1);
         col++;
       }

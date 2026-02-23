@@ -2,12 +2,26 @@
 #define INPUT_BUFFER_H
 
 #include <stdint.h>
+#include <stdlib.h>
 
-void input_buf_init(const int ncols, const int nrows);
-void input_buf_free();
+struct input_buffer {
+  int crow;
+  int ccol;
 
-int input_buf_read_bytes(int fd);
-void input_buf_push_codepoint(uint32_t codepoint);
-uint32_t input_buf_at(int row, int col);
+  int nrows;
+  int ncols;
+  size_t sbuf_size;
+
+  int top_row;
+  uint32_t *sbuf;
+};
+
+void input_buf_init(struct input_buffer *ibuf, const int ncols,
+                    const int nrows);
+void input_buf_free(struct input_buffer *ibuf);
+
+int input_buf_read_bytes(struct input_buffer *ibuf, int fd);
+void input_buf_push_codepoint(struct input_buffer *ibuf, uint32_t codepoint);
+uint32_t input_buf_at(struct input_buffer *ibuf, int row, int col);
 
 #endif
