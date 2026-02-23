@@ -238,11 +238,14 @@ void application_spawn_shell(struct application *app) {
 
   if (child_id == 0) {
     // Open a shell
-    execlp("/bin/sh", "bin/sh", (char *)NULL);
+    const char *shell = "/bin/sh";
+    // LOG_INFO("Child process execing shell...");
+    execlp(shell, shell, (char *)NULL);
     abort();
   }
 
   // NOTE: Only parent returns from this function
+  LOG_INFO("Shell spawned successfully.");
 }
 
 void application_run_main(struct application *app) {
@@ -273,6 +276,8 @@ void application_run_main(struct application *app) {
     // Poll master pseudoterminal device for possibility of IO
     // TODO: Create an integrated event system that can handle both this
     // and the events from glfw.
+
+    // TODO: Look into epoll instead of this
     struct pollfd pollfds[1] = {
         (struct pollfd){
             .fd = app->mfd,             //
