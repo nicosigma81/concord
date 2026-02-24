@@ -26,6 +26,7 @@ struct glyph {
 
 static inline void bake_glyph_texture(uint32_t *texture, uint32_t width,
                                       uint32_t rows, uint8_t *buffer) {
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glBindTexture(GL_TEXTURE_2D, *texture);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, width, rows, 0, GL_RED,
                GL_UNSIGNED_BYTE, buffer);
@@ -207,22 +208,6 @@ static inline int glyph_cache_get(struct glyph *gp, const FT_Face face,
   return 0;
 }
 
-static inline int populate_glyph_table(struct glyph glyphs[256],
-                                       const FT_Face face) {
-
-  // NOTE: This generates a different texture for each glyph.
-  // NOTE: Preferably we would generate a single texture for the whole font
-  //       bitmap.
-
-  // TODO: Currently only renders ASCII characters
-
-  memset(glyphs, 0, 256 * sizeof(struct glyph));
-  for (int i = 0; i < 256; i++) {
-    rasterize_font_glyph(&glyphs[i], NULL, face, i);
-  }
-  return 1;
-}
-
 inline void render_group_init_shaders(struct render_group *grp) {
   if (!shader_load_from_file(&grp->shader_program, "data/shaders/vertex.shader",
                              "data/shaders/fragment.shader")) {
@@ -248,16 +233,9 @@ inline void render_group_init_buffers(struct render_group *grp) {
   LOG_INFO("Set up buffers.");
 }
 
-inline void render_group_load_textures(struct render_group *grp,
-                                       const FT_Face face) {
-  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+inline void render_group_set_font(struct render_group *grp,
+                                  const FT_Face face) {
   grp->face = face;
-#if 0
-  if (!populate_glyph_table(grp->glyph_textures, face)) {
-    LOG_ERR("generate_texture_map");
-    abort();
-  }
-#endif
 }
 
 inline void render_group_set_view(const struct render_group *grp,

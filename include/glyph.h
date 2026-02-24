@@ -20,7 +20,7 @@ void glyph_cache_free();
 
 void render_group_init_shaders(struct render_group *grp);
 void render_group_init_buffers(struct render_group *grp);
-void render_group_load_textures(struct render_group *grp, const FT_Face face);
+void render_group_set_font(struct render_group *grp, const FT_Face face);
 void render_group_set_view(const struct render_group *grp, const double w,
                            const double h);
 

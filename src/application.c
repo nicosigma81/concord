@@ -254,7 +254,7 @@ void application_run_main(struct application *app) {
 
   // Initialize render group
   struct render_group grp;
-  render_group_load_textures(&grp, app->active_font);
+  render_group_set_font(&grp, app->active_font);
   render_group_init_shaders(&grp);
   render_group_init_buffers(&grp);
 
