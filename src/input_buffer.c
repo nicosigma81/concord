@@ -16,8 +16,9 @@ inline void input_buf_init(struct input_buffer *ibuf, const int nrows,
   ibuf->top_row = 0;
 
   ibuf->sbuf_size = ibuf->nrows * (ibuf->ncols + 1);
-  ibuf->sbuf = malloc_chk(ibuf->sbuf_size * sizeof(uint32_t));
-  memset(ibuf->sbuf, 0, ibuf->sbuf_size);
+  size_t sbuf_size_bytes = ibuf->sbuf_size * sizeof(uint32_t);
+  ibuf->sbuf = malloc_chk(sbuf_size_bytes);
+  memset(ibuf->sbuf, 0, sbuf_size_bytes);
 }
 
 inline void input_buf_free(struct input_buffer *ibuf) { free(ibuf->sbuf); }
@@ -66,10 +67,10 @@ inline void input_buf_push_codepoint(struct input_buffer *ibuf,
   }
 
   if (codepoint == (uint32_t)'\n') {
-    if (ibuf->crow + 1 < ibuf->nrows) {
+    if (ibuf->crow < ibuf->nrows - 1) {
       ibuf->crow++;
     } else {
-      ibuf->top_row++;
+      ibuf->top_row = (ibuf->top_row + 1) % ibuf->nrows;
     }
     return;
   }
