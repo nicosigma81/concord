@@ -6,6 +6,12 @@
 #include "logging.h"
 #include "util.h"
 
+#define TAB_WIDTH 4
+
+static inline void _clear_buf(struct input_buffer *ibuf) {
+  memset(ibuf->sbuf, 0, ibuf->sbuf_size);
+}
+
 inline void input_buf_init(struct input_buffer *ibuf, const int nrows,
                            const int ncols) {
   ibuf->crow = 0;
@@ -15,10 +21,9 @@ inline void input_buf_init(struct input_buffer *ibuf, const int nrows,
   ibuf->nrows = nrows;
   ibuf->top_row = 0;
 
-  ibuf->sbuf_size = ibuf->nrows * (ibuf->ncols + 1);
-  size_t sbuf_size_bytes = ibuf->sbuf_size * sizeof(uint32_t);
-  ibuf->sbuf = malloc_chk(sbuf_size_bytes);
-  memset(ibuf->sbuf, 0, sbuf_size_bytes);
+  ibuf->sbuf_size = ibuf->nrows * (ibuf->ncols + 1) * sizeof(uint32_t);
+  ibuf->sbuf = malloc_chk(ibuf->sbuf_size);
+  _clear_buf(ibuf);
 }
 
 inline void input_buf_free(struct input_buffer *ibuf) { free(ibuf->sbuf); }
@@ -44,7 +49,8 @@ inline int input_buf_read_bytes(struct input_buffer *ibuf, int fd) {
 }
 
 static inline int get_idx(struct input_buffer *ibuf, int row, int col) {
-  return col + ibuf->ncols * ((row + ibuf->top_row) % ibuf->nrows);
+  int stride = ibuf->ncols + 1;
+  return col + stride * ((row + ibuf->top_row) % ibuf->nrows);
 }
 
 inline uint32_t input_buf_at(struct input_buffer *ibuf, int row, int col) {
@@ -54,9 +60,25 @@ inline uint32_t input_buf_at(struct input_buffer *ibuf, int row, int col) {
 inline void input_buf_push_codepoint(struct input_buffer *ibuf,
                                      uint32_t codepoint) {
 
+  if (codepoint == (uint32_t)'\177') {
+    // DEL
+    if (ibuf->ccol > 0) {
+      ibuf->sbuf[ibuf->ccol--] = '\0';
+    }
+    return;
+  }
+
   if (codepoint == (uint32_t)'\b') {
     if (ibuf->ccol > 0) {
       ibuf->ccol--;
+    }
+    return;
+  }
+
+  if (codepoint == (uint32_t)'\t') {
+    int next_stop = (ibuf->ccol + TAB_WIDTH) / TAB_WIDTH;
+    if (next_stop < ibuf->ncols) {
+      ibuf->ccol = next_stop;
     }
     return;
   }
@@ -70,9 +92,18 @@ inline void input_buf_push_codepoint(struct input_buffer *ibuf,
     if (ibuf->crow < ibuf->nrows - 1) {
       ibuf->crow++;
     } else {
+      // Clear next row for use, since this is a circular buffer
+      if (ibuf->crow == ibuf->nrows - 1) {
+        memset(&ibuf->sbuf[get_idx(ibuf, ibuf->crow + 1, 0)], 0, ibuf->ncols);
+      }
       ibuf->top_row = (ibuf->top_row + 1) % ibuf->nrows;
     }
     return;
+  }
+
+  if (codepoint == (uint32_t)'\f') {
+    ibuf->top_row = 0;
+    _clear_buf(ibuf);
   }
 
   int idx = get_idx(ibuf, ibuf->crow, ibuf->ccol);

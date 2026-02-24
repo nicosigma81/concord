@@ -10,9 +10,9 @@ struct input_buffer {
 
   int nrows;
   int ncols;
-  size_t sbuf_size;
-
   int top_row;
+
+  size_t sbuf_size;
   uint32_t *sbuf;
 };
 
