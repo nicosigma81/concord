@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <poll.h>
 #include <sys/ioctl.h>
 #include <termios.h>
@@ -11,6 +12,7 @@
 #include <GLFW/glfw3.h>
 
 #include "application.h"
+#include "control_code.h"
 #include "glyph.h"
 #include "input_buffer.h"
 #include "logging.h"
@@ -247,6 +249,32 @@ void application_spawn_shell(struct application *app) {
   LOG_INFO("Shell spawned successfully.");
 }
 
+int application_read_bytes(struct input_buffer *ibuf, int fd);
+inline int application_read_bytes(struct input_buffer *ibuf, int fd) {
+
+  size_t bufsz = 1024;
+  char *buf = malloc_chk(bufsz);
+
+  ssize_t bytes_read;
+  if ((bytes_read = read(fd, buf, bufsz)) <= 0) {
+    return -1;
+  }
+  LOG_MESSAGE(LOG_INFO, "Read %lu bytes.", bytes_read);
+
+  for (int i = 0; i < bytes_read; i++) {
+    if (iscntrl(buf[i])) {
+      handle_control_code(ibuf, buf, &i);
+    } else if (isprint(buf[i])) {
+      // FIXME: This is only capable of recieving ASCII characters as input
+      // Need to be able to decode unicode in order to fix this
+      uint32_t codepoint = buf[i];
+      input_buffer_push_codepoint(ibuf, codepoint);
+    }
+  }
+
+  return bytes_read;
+}
+
 void application_run_main(struct application *app) {
 
   // Gain access to the pty pair
@@ -300,7 +328,7 @@ void application_run_main(struct application *app) {
     };
     if (poll(pollfds, 1, 0) > 0) {
       if (pollfds[0].revents & POLLIN) {
-        input_buf_read_bytes(&app->ibuf, app->mfd);
+        application_read_bytes(&app->ibuf, app->mfd);
       }
 
       if (pollfds[0].revents & POLLERR) {

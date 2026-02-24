@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <stdint.h>
 
 #include "util.h"
@@ -32,4 +33,15 @@ int get_random_string(int *len, char **str) {
   *len = _len;
   *str = _str;
   return 0;
+}
+
+inline void print_escaped(const char *buf, const int len) {
+  for (int i = 0; i < len; i++) {
+    if (iscntrl(buf[i])) {
+      printf("^%c", 0x40 ^ buf[i]);
+    } else {
+      putchar(buf[i]);
+    }
+  }
+  putchar('\n');
 }
