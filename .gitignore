@@ -6,7 +6,8 @@
 *~
 
 build/
-build.sh
+Testing/
+bld.sh
 CMakePresets.json
 .clangd
 

@@ -4,18 +4,26 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#define GLYPH_TABLE_MIN_SIZE 65536
-#define GLYPH_TABLE_MAX_SIZE 524287
+struct table_entry {
+  uint8_t occupied;
+  uint32_t key;
+  uint32_t val;
+};
+
 struct uint32_hash_table {
   uint32_t num_elems;
-  size_t table_size;
-  uint32_t *table;
+  uint32_t table_size;
+  int table_size_exp;
+  struct table_entry *table;
 };
 
 void ht_init(struct uint32_hash_table *ht);
 void ht_free(struct uint32_hash_table *ht);
 
-void ht_set(struct uint32_hash_table *ht, uint32_t key, uint32_t val);
-uint32_t ht_get(struct uint32_hash_table *ht, uint32_t key, int *was_occupied);
+int ht_set(struct uint32_hash_table *ht, const uint32_t key,
+           const uint32_t val);
+uint32_t ht_get(const struct uint32_hash_table *ht, const uint32_t key,
+                int *found);
+int ht_remove(struct uint32_hash_table *ht, const uint32_t key);
 
 #endif

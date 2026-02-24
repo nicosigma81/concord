@@ -42,8 +42,7 @@ static int rasterize_font_glyph(struct glyph *gp, FT_UInt *prev_glyph,
   FT_UInt glyph_id = FT_Get_Char_Index(face, codept);
   int err = FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER);
   if (err) {
-    LOG_MESSAGE(LOG_ERROR, "FT_Load_Glyph cannot load character U'%xlu'",
-                codept);
+    LOG_MESSAGE(LOG_ERROR, "FT_Load_Glyph cannot load character U'%x'", codept);
     return -1;
   }
 
@@ -55,7 +54,7 @@ static int rasterize_font_glyph(struct glyph *gp, FT_UInt *prev_glyph,
                            &delta);
       if (err) {
         LOG_MESSAGE(LOG_ERROR,
-                    "FT_GetKerning cannot read kerning table for U'%xld'.",
+                    "FT_GetKerning cannot read kerning table for U'%x'.",
                     codept);
         return -1;
       }
@@ -167,8 +166,9 @@ static inline void glyph_cache_insert(const uint32_t codept,
     node->idx = g_lru_glyph_cache.len;
 
     _glyph_append_head(node);
-    ht_set(g_lru_glyph_cache.glyph_table, codept, node->idx);
-
+    if (ht_set(g_lru_glyph_cache.glyph_table, codept, node->idx) == -1) {
+      LOG_ERR("Cannot insert glyph into table.\n");
+    }
     g_lru_glyph_cache.len++;
     return;
   }
@@ -184,16 +184,18 @@ static inline void glyph_cache_insert(const uint32_t codept,
   _glyph_cache_set_next(tail.prev_idx, -1);
   g_lru_glyph_cache.tail = tail.prev_idx;
 
-  ht_set(g_lru_glyph_cache.glyph_table, codept, node->idx);
+  if (ht_set(g_lru_glyph_cache.glyph_table, codept, node->idx) == -1) {
+    LOG_ERR("Cannot insert glyph into table.\n");
+  }
 
   glDeleteTextures(1, &tail.texture_id);
 }
 
 static inline int glyph_cache_get(struct glyph *gp, const FT_Face face,
                                   const uint32_t codept) {
-  int was_occupied = 0;
-  uint32_t idx = ht_get(g_lru_glyph_cache.glyph_table, codept, &was_occupied);
-  if (!was_occupied || g_lru_glyph_cache.cache[idx].codept != codept) {
+  int found = 0;
+  uint32_t idx = ht_get(g_lru_glyph_cache.glyph_table, codept, &found);
+  if (!found || g_lru_glyph_cache.cache[idx].codept != codept) {
     return -1;
   }
 
@@ -277,9 +279,15 @@ inline void render_glyph(const struct render_group *grp, const uint32_t codept,
   // NOTE: With the help of https://learnopengl.com/In-Practice/Text-Rendering
 
   // NOTE: Can only do ascii for now.
+#ifdef _GLYPH_LIMIT_ASCII
   if (codept >= 256) {
+    LOG_MESSAGE(LOG_WARNING,
+                "Glyph U'%x' cannot be rendered. Input is temporarily "
+                "restricted to 8 bits for testing.",
+                codept);
     return;
   }
+#endif
 
   struct glyph gp;
 #if 1

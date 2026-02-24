@@ -8,7 +8,6 @@
 
 inline void input_buf_init(struct input_buffer *ibuf, const int nrows,
                            const int ncols) {
-
   ibuf->crow = 0;
   ibuf->ccol = 0;
 

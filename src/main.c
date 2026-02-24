@@ -1,6 +1,5 @@
 #include "application.h"
 #include "base.h"
-#include "logging.h"
 
 void print_args(const int argc, const char *argv[]) {
   string_t args[argc];

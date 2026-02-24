@@ -23,11 +23,16 @@ if(NOT glad_POPULATED)
     glad_add_library(glad_gl_core_33 REPRODUCIBLE API gl:core=3.3)
 endif()
 
+# Add main source library src_lib
+add_subdirectory(src)
+
+# Configure testing
+enable_testing()
+add_subdirectory(tests)
+
 # Configure main executable
 add_executable(concord)
 target_sources(concord PRIVATE "src/main.c")
-
-add_subdirectory(src)
 
 target_include_directories(concord PRIVATE ${FREETYPE_INCLUDE_DIRS})
 target_link_libraries(concord
