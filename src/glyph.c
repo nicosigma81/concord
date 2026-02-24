@@ -340,3 +340,48 @@ inline void render_glyph(const struct render_group *grp, const uint32_t codept,
 
   // *x += (gp.advance_x >> 6) * scale;
 }
+
+inline void render_text(const struct render_group *grp, const char *text,
+                        float x, const float y, const float scale,
+                        const float_rgb_t color) {
+
+  // NOTE: With the help of https://learnopengl.com/In-Practice/Text-Rendering
+
+  int len = strlen(text);
+  for (int i = 0; i < len; i++) {
+
+    struct glyph gp;
+    if (glyph_cache_get(&gp, grp->face, text[i]) == -1) {
+      if (rasterize_font_glyph(&gp, NULL, grp->face, text[i]) == -1) {
+        // err
+      }
+      glyph_cache_insert(text[i], &gp);
+    }
+
+    // ----- Render glyph -----
+    // Create two triangles to render a rectangle bounding the bitmap
+    float wd = gp.width * scale;
+    float ht = gp.height * scale;
+    float xp = x + gp.bearing_x * scale;
+    float yp = y - (ht - gp.bearing_y) * scale;
+    float glyph_mesh[6][4] = {
+        {xp, yp + ht, 0.0f, 0.0f},      //
+        {xp, yp, 0.0f, 1.0f},           //
+        {xp + wd, yp, 1.0f, 1.0f},      //
+        {xp, yp + ht, 0.0f, 0.0f},      //
+        {xp + wd, yp, 1.0f, 1.0f},      //
+        {xp + wd, yp + ht, 1.0f, 0.0f}, //
+    };
+
+    // Set text color
+    glUniform3f(glGetUniformLocation(grp->shader_program, "color"), color.r,
+                color.g, color.b);
+    glBindTexture(GL_TEXTURE_2D, gp.texture_id);
+    glBindBuffer(GL_ARRAY_BUFFER, grp->VBO);
+    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(glyph_mesh), glyph_mesh);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+
+    x += (gp.advance_x >> 6) * scale;
+  }
+}

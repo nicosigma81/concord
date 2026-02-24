@@ -163,7 +163,9 @@ static inline void ascii_code_escape(struct input_buffer *ibuf, char *linebuf,
 
   int new_row = ibuf->crow;
   int new_col = ibuf->ccol;
-  switch (linebuf[*byte_idx_p]) {
+
+  EscapeCodeEndChar_t endch = linebuf[*byte_idx_p];
+  switch (endch) {
   case ESC_CURSOR_UP_N:
     if (num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.\n");
@@ -319,7 +321,9 @@ static inline void ascii_code_escape(struct input_buffer *ibuf, char *linebuf,
 
 static inline void handle_control_code(struct input_buffer *ibuf, char *linebuf,
                                        int *byte_idx_p) {
-  switch (linebuf[*byte_idx_p]) {
+
+  ASCIICode_t code = linebuf[*byte_idx_p];
+  switch (code) {
   case ASCII_BEL:
     LOG_ERR("Bell not implemented.\n");
   case ASCII_BS:
@@ -379,6 +383,7 @@ inline int input_buf_read_bytes(struct input_buffer *ibuf, int fd) {
       handle_control_code(ibuf, linebuf, &i);
     } else if (isprint(linebuf[i])) {
       // FIXME: This is only capable of recieving ASCII characters as input
+      // Need to be able to decode unicode in order to fix this
       uint32_t codepoint = linebuf[i];
       input_buf_push_codepoint(ibuf, codepoint);
     }

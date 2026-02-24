@@ -38,4 +38,8 @@ void render_background(const struct render_group *grp, const float x,
 void render_glyph(const struct render_group *grp, const uint32_t codept,
                   const float x, const float y, const float_rgb_t color);
 
+void render_text(const struct render_group *grp, const char *text,
+                 const float x, const float y, const float scale,
+                 const float_rgb_t color);
+
 #endif

@@ -269,6 +269,13 @@ void application_run_main(struct application *app) {
   // to the application context within callbacks.
   glfwSetWindowUserPointer(app->window, app);
 
+  // TODO: Get some better color processing
+  const float_rgb_t white = {.r = 1.0f, .g = 1.0f, .b = 1.0f};
+  const float_rgb_t black = {.r = 0.0f, .g = 0.0f, .b = 0.0f};
+  const float_rgb_t blue = {.r = 0.0f, .g = 0.0f, .b = 1.0f};
+  float_rgb_t text_color = white;
+  float_rgb_t back_color = black;
+
   // Set cursor blink
   int blink_duration = 1;
 
@@ -279,7 +286,6 @@ void application_run_main(struct application *app) {
     double frame_time = glfwGetTime();
     double ms_elapsed = 1000 * (frame_time - prev_frame_time);
     prev_frame_time = frame_time;
-    LOG_MESSAGE(LOG_DEBUG, "%.0f mspf", ms_elapsed);
 
     // Poll master pseudoterminal device for possibility of IO
     // TODO: Create an integrated event system that can handle both this
@@ -318,12 +324,7 @@ void application_run_main(struct application *app) {
     glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(grp.VAO);
 
-    // TODO: Get some better color processing
-    const float_rgb_t white = {.r = 1.0f, .g = 1.0f, .b = 1.0f};
-    const float_rgb_t black = {.r = 0.0f, .g = 0.0f, .b = 0.0f};
-    float_rgb_t text_color = white;
-    float_rgb_t back_color = black;
-
+    // Render input buffer
     float xpos = 0;
     float ypos = app->win_height;
     const int delta_x = grp.wd;
@@ -354,12 +355,26 @@ void application_run_main(struct application *app) {
       xpos = 0;
     }
 
+    // Render some debuf info
+    char txt[10];
+    snprintf(txt, 10, "%.0fmspf", ms_elapsed);
+    float text_x = app->win_width - delta_x * strlen(txt) - delta_y;
+    float text_y = delta_y;
+    render_text(&grp, txt, text_x, text_y, 1, blue);
+
+    snprintf(txt, 10, "%.0ffps", 1000 / ms_elapsed);
+    text_x = app->win_width - delta_x * strlen(txt) - delta_y;
+    text_y = 2 * delta_y;
+    render_text(&grp, txt, text_x, text_y, 1, blue);
+
+    // LOG_MESSAGE(LOG_DEBUG, "%.0f mspf", ms_elapsed);
+
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D, 0);
 
     glfwSwapBuffers(app->window);
-    glfwWaitEvents();
-    // glfwPollEvents();
+    glfwPollEvents();
+    // glfwWaitEvents();
   }
 
   LOG_INFO("GLFW Window terminated.");
