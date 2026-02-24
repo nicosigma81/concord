@@ -254,7 +254,7 @@ void application_run_main(struct application *app) {
 
   // Initialize render group
   struct render_group grp;
-  render_group_set_font(&grp, app->active_font);
+  render_group_init_font(&grp, app->active_font);
   render_group_init_shaders(&grp);
   render_group_init_buffers(&grp);
 
@@ -269,8 +269,17 @@ void application_run_main(struct application *app) {
   // to the application context within callbacks.
   glfwSetWindowUserPointer(app->window, app);
 
+  // Set cursor blink
+  int blink_duration = 1;
+
   double prev_frame_time = 0;
   while (!glfwWindowShouldClose(app->window)) {
+
+    // Log framerate
+    double frame_time = glfwGetTime();
+    double ms_elapsed = 1000 * (frame_time - prev_frame_time);
+    prev_frame_time = frame_time;
+    LOG_MESSAGE(LOG_DEBUG, "%.0f mspf", ms_elapsed);
 
     // Poll master pseudoterminal device for possibility of IO
     // TODO: Create an integrated event system that can handle both this
@@ -305,26 +314,43 @@ void application_run_main(struct application *app) {
     glUseProgram(grp.shader_program);
     render_group_set_view(&grp, width, height);
 
-    // Set text color
-    glUniform3f(glGetUniformLocation(grp.shader_program, "color"), 1.0f, 1.0f,
-                1.0f);
-
     // Initialze glyph textures
     glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(grp.VAO);
 
+    // TODO: Get some better color processing
+    const float_rgb_t white = {.r = 1.0f, .g = 1.0f, .b = 1.0f};
+    const float_rgb_t black = {.r = 0.0f, .g = 0.0f, .b = 0.0f};
+    float_rgb_t text_color = white;
+    float_rgb_t back_color = black;
+
     float xpos = 0;
     float ypos = app->win_height;
-    const int delta_y = app->active_font->size->metrics.height / 64;
+    const int delta_x = grp.wd;
+    const int delta_y = grp.ht;
     for (int row = 0; row < app->ibuf.nrows; row++) {
       ypos -= delta_y;
       int col = 0;
       uint32_t codepoint;
       while (col < app->ibuf.ncols &&
              (codepoint = input_buf_at(&app->ibuf, row, col)) != 0) {
-        render_glyph(&grp, codepoint, &xpos, &ypos, 1);
+
+        render_background(&grp, xpos, ypos, back_color);
+        render_glyph(&grp, codepoint, xpos, ypos, text_color);
+
+        xpos += delta_x;
         col++;
       }
+
+      // Render the cursor
+      if (row == app->ibuf.crow && col == app->ibuf.ccol) {
+        if ((int)frame_time % (2 * blink_duration) < blink_duration) {
+          render_background(&grp, xpos, ypos, white);
+        } else {
+          render_background(&grp, xpos, ypos, back_color);
+        }
+      }
+
       xpos = 0;
     }
 
@@ -334,10 +360,6 @@ void application_run_main(struct application *app) {
     glfwSwapBuffers(app->window);
     glfwWaitEvents();
     // glfwPollEvents();
-
-    double frame_time = glfwGetTime();
-    LOG_MESSAGE(LOG_DEBUG, "%.0f mspf", 1000 * (frame_time - prev_frame_time));
-    prev_frame_time = frame_time;
   }
 
   LOG_INFO("GLFW Window terminated.");

@@ -233,9 +233,20 @@ inline void render_group_init_buffers(struct render_group *grp) {
   LOG_INFO("Set up buffers.");
 }
 
-inline void render_group_set_font(struct render_group *grp,
-                                  const FT_Face face) {
+inline void render_group_init_font(struct render_group *grp,
+                                   const FT_Face face) {
   grp->face = face;
+  const int width = face->size->metrics.max_advance >> 6;
+  const int height = face->size->metrics.height >> 6;
+  grp->wd = (float)width;
+  grp->ht = (float)height;
+
+  size_t tbuf_sz = width * height;
+  uint8_t *tbuf = malloc_chk(tbuf_sz);
+  memset(tbuf, 255, tbuf_sz);
+  glGenTextures(1, &grp->blank_texture);
+  bake_glyph_texture(&grp->blank_texture, width, height, tbuf);
+  free(tbuf);
 }
 
 inline void render_group_set_view(const struct render_group *grp,
@@ -251,8 +262,32 @@ inline void render_group_set_view(const struct render_group *grp,
                      GL_FALSE, orth_proj);
 }
 
+inline void render_background(const struct render_group *grp, const float x,
+                              const float y, const float_rgb_t color) {
+  // ----- Render background -----
+  float xp = x;
+  float yp = y - (grp->ht - (grp->face->size->metrics.ascender >> 6));
+  float backround_mesh[6][4] = {
+      {xp, yp + grp->ht, 0.0f, 0.0f},           //
+      {xp, yp, 0.0f, 1.0f},                     //
+      {xp + grp->wd, yp, 1.0f, 1.0f},           //
+      {xp, yp + grp->ht, 0.0f, 0.0f},           //
+      {xp + grp->wd, yp, 1.0f, 1.0f},           //
+      {xp + grp->wd, yp + grp->ht, 1.0f, 0.0f}, //
+  };
+
+  glUniform3f(glGetUniformLocation(grp->shader_program, "color"), color.r,
+              color.g, color.b);
+  glBindTexture(GL_TEXTURE_2D, grp->blank_texture);
+  glBindBuffer(GL_ARRAY_BUFFER, grp->VBO);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(backround_mesh), backround_mesh);
+  glBindBuffer(GL_ARRAY_BUFFER, 0);
+  glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
 inline void render_glyph(const struct render_group *grp, const uint32_t codept,
-                         float *x, float *y, float scale) {
+                         const float x, const float y,
+                         const float_rgb_t color) {
 
   // NOTE: With the help of https://learnopengl.com/In-Practice/Text-Rendering
 
@@ -279,12 +314,13 @@ inline void render_glyph(const struct render_group *grp, const uint32_t codept,
   _get_glyph_from_codepoint(&gp, NULL, 0, grp->face, codept);
 #endif
 
+  // ----- Render glyph -----
   // Create two triangles to render a rectangle bounding the bitmap
-  float wd = gp.width * scale;
-  float ht = gp.height * scale;
-  float xp = *x + gp.bearing_x * scale;
-  float yp = *y - (ht - gp.bearing_y * scale);
-  float vertices[6][4] = {
+  float wd = gp.width;
+  float ht = gp.height;
+  float xp = x + gp.bearing_x;
+  float yp = y - (ht - gp.bearing_y);
+  float glyph_mesh[6][4] = {
       {xp, yp + ht, 0.0f, 0.0f},      //
       {xp, yp, 0.0f, 1.0f},           //
       {xp + wd, yp, 1.0f, 1.0f},      //
@@ -293,11 +329,14 @@ inline void render_glyph(const struct render_group *grp, const uint32_t codept,
       {xp + wd, yp + ht, 1.0f, 0.0f}, //
   };
 
+  // Set text color
+  glUniform3f(glGetUniformLocation(grp->shader_program, "color"), color.r,
+              color.g, color.b);
   glBindTexture(GL_TEXTURE_2D, gp.texture_id);
   glBindBuffer(GL_ARRAY_BUFFER, grp->VBO);
-  glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices);
+  glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(glyph_mesh), glyph_mesh);
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   glDrawArrays(GL_TRIANGLES, 0, 6);
 
-  *x += (gp.advance_x >> 6) * scale;
+  // *x += (gp.advance_x >> 6) * scale;
 }
