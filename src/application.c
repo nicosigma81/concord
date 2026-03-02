@@ -104,12 +104,12 @@ static void glfw_char_callback(GLFWwindow *win, unsigned int codepoint) {
   // TODO: Suould we be doing IO during a callback like this, or buffering
   // the output and writing it later (like during a POLLOUT event)?
 
-  // NOTE: Endianness matters here...
-  char buf[4];
-  for (int i = 0; i < 4; i++) {
-    buf[i] = 0xff & (codepoint << (8 * i));
+  // NOTE: Only output ASCII characters for now
+  if (codepoint >= 256) {
+    return;
   }
-  if (write(app_ctxt->mfd, buf, 4) <= 0) {
+  char ch = (char)codepoint;
+  if (write(app_ctxt->mfd, &ch, 1) <= 0) {
     LOG_ERR("Cannot write to master pseudoterminal device.");
   }
 }
@@ -259,10 +259,11 @@ inline int application_read_bytes(struct input_buffer *ibuf, int fd) {
   if ((bytes_read = read(fd, buf, bufsz)) <= 0) {
     return -1;
   }
-  LOG_MESSAGE(LOG_INFO, "Read %lu bytes.", bytes_read);
+  LOG_MESSAGE(LOG_DEBUG, "Read %lu bytes.", bytes_read);
 
   for (int i = 0; i < bytes_read; i++) {
     if (iscntrl(buf[i])) {
+      LOG_MESSAGE(LOG_DEBUG, "Read control character ^%c.", 0x40 ^ buf[i]);
       handle_control_code(ibuf, buf, &i);
     } else if (isprint(buf[i])) {
       // FIXME: This is only capable of recieving ASCII characters as input
@@ -318,8 +319,6 @@ void application_run_main(struct application *app) {
     // Poll master pseudoterminal device for possibility of IO
     // TODO: Create an integrated event system that can handle both this
     // and the events from glfw.
-
-    // TODO: Look into epoll instead of this
     struct pollfd pollfds[1] = {
         (struct pollfd){
             .fd = app->mfd,             //
