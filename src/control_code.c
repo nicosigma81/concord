@@ -5,20 +5,83 @@
 #include "input_buffer.h"
 #include "logging.h"
 
+// TODO: Check validity of / remove these hard-coded limits later
 #define MAX_PARAM_STRING_NUM 100
+#define MAX_INTERMEDIATE_SIZE 200
+
+#define C0_CARET_NOTATION(_code) (0x40 ^ _code)
 
 typedef enum {
-  ASCII_BEL = '\a',
-  ASCII_BS = '\b',
-  ASCII_HT = '\t',
-  ASCII_LF = '\n',
-  ASCII_VT = '\v',
-  ASCII_FF = '\f',
-  ASCII_CR = '\r',
-  ASCII_ESC = '\033',
-  ASCII_DEL = '\177'
-} ASCIICode_t;
+  C0_CONTROL_NULL = '\0',
+  C0_CONTROL_SOH = '\x01',
+  C0_CONTROL_STX = '\x02',
+  C0_CONTROL_ETX = '\x03',
+  C0_CONTROL_EOT = '\x04',
+  C0_CONTROL_ENQ = '\x05',
+  C0_CONTROL_ACK = '\x06',
+  C0_CONTROL_BEL = '\a',
+  C0_CONTROL_BS = '\b',
+  C0_CONTROL_HT = '\t',
+  C0_CONTROL_LF = '\n',
+  C0_CONTROL_VT = '\v',
+  C0_CONTROL_FF = '\f',
+  C0_CONTROL_CR = '\r',
+  C0_CONTROL_SO = '\x0e',
+  C0_CONTROL_SI = '\x0f',
+  C0_CONTROL_DLE = '\x10',
+  C0_CONTROL_DC1 = '\x11',
+  C0_CONTROL_DC2 = '\x12',
+  C0_CONTROL_DC3 = '\x13',
+  C0_CONTROL_DC4 = '\x14',
+  C0_CONTROL_NAK = '\x15',
+  C0_CONTROL_SYN = '\x16',
+  C0_CONTROL_ETB = '\x17',
+  C0_CONTROL_CAN = '\x18',
+  C0_CONTROL_EM = '\x19',
+  C0_CONTROL_SUB = '\x1a',
+  C0_CONTROL_ESC = '\x1b',
+  C0_CONTROL_IS4 = '\x1c',
+  C0_CONTROL_IS3 = '\x1d',
+  C0_CONTROL_IS2 = '\x1e',
+  C0_CONTROL_IS1 = '\x1f',
+} C0ControlCode_t;
 
+// NOTE: These represent the single-byte 8-bit encodings for the C1 control
+// codes. The 7-bit escaped invocations would be handled separately by the
+// functions that parse escape sequences.
+typedef enum {
+  C1_CONTROL_BPH = 0x82,
+  C1_CONTROL_NBH = 0x83,
+  C1_CONTROL_NEL = 0x85,
+  C1_CONTROL_SSA = 0x86,
+  C1_CONTROL_ESA = 0x87,
+  C1_CONTROL_HTS = 0x88,
+  C1_CONTROL_HTJ = 0x89,
+  C1_CONTROL_VTS = 0x8a,
+  C1_CONTROL_PLD = 0x8b,
+  C1_CONTROL_PLU = 0x8c,
+  C1_CONTROL_RI = 0x8d,
+  C1_CONTROL_SS2 = 0x8e,
+  C1_CONTROL_SS3 = 0x8f,
+  C1_CONTROL_DCS = 0x90,
+  C1_CONTROL_PU1 = 0x91,
+  C1_CONTROL_PU2 = 0x92,
+  C1_CONTROL_STS = 0x93,
+  C1_CONTROL_CCH = 0x94,
+  C1_CONTROL_MW = 0x95,
+  C1_CONTROL_SPA = 0x96,
+  C1_CONTROL_EPA = 0x97,
+  C1_CONTROL_SOS = 0x98,
+  C1_CONTROL_SCI = 0x9a,
+  C1_CONTROL_CSI = 0x9b,
+  C1_CONTROL_ST = 0x9c,
+  C1_CONTROL_OSC = 0x9d,
+  C1_CONTROL_PM = 0x9e,
+  C1_CONTROL_APC = 0x9f,
+} C1ControlCode_t;
+
+// NOTE: This enum has value equal to the final byte of the escape sequence,
+// which identifies its control function.
 typedef enum {
   ESC_CURSOR_UP_N = 'A',
   ESC_CURSOR_DOWN_N = 'B',
@@ -42,6 +105,7 @@ typedef enum {
   ESC_RESET_MODE = 'l',
 } EscapeCodeFinalByte_t;
 
+#if 0
 static inline int parse_escape(const char *buf, const size_t bufsize,
                                char *inter, size_t *num_inter, char *final) {
   // Assuming byte immediately previous to buf[0] is ESC, parse the escape
@@ -57,9 +121,13 @@ static inline int parse_escape(const char *buf, const size_t bufsize,
   }
   return -1;
 }
+#endif
 
 static inline void parse_param_string(char *buf, int *idx_p, int vals[],
                                       int *num) {
+  // FIXME: This is not a complete implementation (cannot handle 0x3a
+  // separator chars).
+
   *num = 0;
   int should_stop = 0;
   while (!should_stop) {
@@ -74,16 +142,13 @@ static inline void parse_param_string(char *buf, int *idx_p, int vals[],
   }
 }
 
-void escape_code_perform_function(struct input_buffer *ibuf, char *linebuf,
-                                  int *byte_idx_p) {
+void control_sequence_perform_function(struct input_buffer *ibuf, char *linebuf,
+                                       int *byte_idx_p) {
 
-  if (linebuf[++(*byte_idx_p)] != '[') {
-    LOG_MESSAGE(LOG_ERROR,
-                "Unrecognized escape sequence beginning with '%c'.\n",
-                linebuf[*byte_idx_p]);
+  if (linebuf[(*byte_idx_p)++] != '[') {
+    LOG_ERR("Not a valid control sequence.");
     return;
   }
-  (*byte_idx_p)++;
 
   int is_screen_mode = 0;
   if (linebuf[*byte_idx_p] == '=') {
@@ -251,36 +316,63 @@ void escape_code_perform_function(struct input_buffer *ibuf, char *linebuf,
   }
 }
 
+int escape_code_perform_function(struct input_buffer *ibuf, char *linebuf,
+                                 int *byte_idx_p) {
+
+  if (linebuf[(*byte_idx_p)++] != C0_CONTROL_ESC) {
+    return -1;
+  }
+  control_sequence_perform_function(ibuf, linebuf, byte_idx_p);
+
+  return 0;
+}
+
 inline void handle_control_code(struct input_buffer *ibuf, char *linebuf,
                                 int *byte_idx_p) {
 
-  ASCIICode_t code = linebuf[*byte_idx_p];
+  // NOTE: This handles the control codes whose behavior is specified by the
+  // Unicode standard, for future compatability. All are C0 control codes
+  // except NEL, which is an 8-bit C1 control code.
+
+  // NOTE: Characters NEL, LF, CR, and the combination CRLF, can all be
+  // interpreted as a "newline function" (NLF), and which denotes this funciton
+  // depends on the platform. For now, LF advance the cursor one line down, and
+  // CR sets the cursor to column 0. NEL does both (i.e. same as CRLF).
+
+  int ch = linebuf[*byte_idx_p];
+  if (ch == C1_CONTROL_NEL) {
+    input_buffer_return_carridge(ibuf);
+    input_buffer_linefeed(ibuf);
+  }
+
+  C0ControlCode_t code = ch;
   switch (code) {
-  case ASCII_BEL:
+  case C0_CONTROL_BEL:
     LOG_ERR("Bell not implemented.");
-  case ASCII_BS:
+  case C0_CONTROL_BS:
     input_buffer_move_cursor_back(ibuf);
     break;
-  case ASCII_HT:
+  case C0_CONTROL_HT:
     input_buffer_next_tab(ibuf);
     break;
-  case ASCII_VT:
-    LOG_ERR("Vertical tab not implemented.");
-    break;
-  case ASCII_LF:
+  case C0_CONTROL_LF:
     input_buffer_linefeed(ibuf);
     break;
-  case ASCII_FF:
+  case C0_CONTROL_VT:
+    LOG_ERR("Vertical tab not implemented.");
+    break;
+  case C0_CONTROL_FF:
     input_buffer_form_feed(ibuf);
     break;
-  case ASCII_CR:
+  case C0_CONTROL_CR:
     input_buffer_return_carridge(ibuf);
     break;
-  case ASCII_ESC:
+  case C0_CONTROL_ESC:
     escape_code_perform_function(ibuf, linebuf, byte_idx_p);
     break;
-  case ASCII_DEL:
-    // Should be ignored
+  default:
+    LOG_MESSAGE(LOG_ERROR, "Control code ^%c not handled.",
+                C0_CARET_NOTATION(code));
     break;
   }
 }
