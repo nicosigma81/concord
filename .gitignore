@@ -10,4 +10,4 @@ Testing/
 bld.sh
 CMakePresets.json
 .clangd
-todo.md
+plan.md
