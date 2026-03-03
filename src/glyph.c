@@ -48,6 +48,10 @@ static int rasterize_font_glyph(struct glyph *gp, FT_UInt *prev_glyph,
   }
 
   uint32_t advx = face->glyph->advance.x;
+
+#if 0
+  // NOTE: We dont need kerning because we are making a terminal emulator in
+  // which it only makes sense to render monospaced
   if (prev_glyph != NULL) {
     if (FT_HAS_KERNING(face) && *prev_glyph && glyph_id) {
       FT_Vector delta;
@@ -63,6 +67,7 @@ static int rasterize_font_glyph(struct glyph *gp, FT_UInt *prev_glyph,
     }
     *prev_glyph = glyph_id;
   }
+#endif
 
   *gp = (struct glyph){
       .width = face->glyph->bitmap.width,
@@ -291,28 +296,13 @@ inline void render_glyph(const struct render_group *grp, const uint32_t codept,
 
   // NOTE: With the help of https://learnopengl.com/In-Practice/Text-Rendering
 
-  // NOTE: Can only do ascii for now.
-#ifdef _GLYPH_LIMIT_ASCII
-  if (codept >= 256) {
-    LOG_MESSAGE(LOG_WARNING,
-                "Glyph U'%x' cannot be rendered. Input is temporarily "
-                "restricted to 8 bits for testing.",
-                codept);
-    return;
-  }
-#endif
-
   struct glyph gp;
-#if 1
   if (glyph_cache_get(&gp, grp->face, codept) == -1) {
     if (rasterize_font_glyph(&gp, NULL, grp->face, codept) == -1) {
       // err
     }
     glyph_cache_insert(codept, &gp);
   }
-#else
-  _get_glyph_from_codepoint(&gp, NULL, 0, grp->face, codept);
-#endif
 
   // ----- Render glyph -----
   // Create two triangles to render a rectangle bounding the bitmap
@@ -354,6 +344,7 @@ inline void render_text(const struct render_group *grp, const char *text,
     if (glyph_cache_get(&gp, grp->face, text[i]) == -1) {
       if (rasterize_font_glyph(&gp, NULL, grp->face, text[i]) == -1) {
         // err
+        return;
       }
       glyph_cache_insert(text[i], &gp);
     }
@@ -376,6 +367,7 @@ inline void render_text(const struct render_group *grp, const char *text,
     // Set text color
     glUniform3f(glGetUniformLocation(grp->shader_program, "color"), color.r,
                 color.g, color.b);
+
     glBindTexture(GL_TEXTURE_2D, gp.texture_id);
     glBindBuffer(GL_ARRAY_BUFFER, grp->VBO);
     glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(glyph_mesh), glyph_mesh);

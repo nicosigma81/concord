@@ -23,6 +23,7 @@ struct application {
   FT_Face fonts[MAX_FONT_NUMBER];
   FT_Face active_font;
 
+  uint32_t blink_duration;
   struct input_buffer ibuf;
 
   int mfd;
@@ -32,6 +33,7 @@ struct application {
 };
 
 struct config {
+  int cursor_blink_duration;
   int horizontal_resolution;
   int vertical_resolution;
   int font_sizes[MAX_FONT_NUMBER];

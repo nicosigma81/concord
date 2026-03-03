@@ -19,8 +19,12 @@
 #include "logging.h"
 #include "util.h"
 
-// TODO: Replace aborts with better error handling
+// TODO: Get some better color processing
+#define WHITE ((float_rgb_t){.r = 1.0f, .g = 1.0f, .b = 1.0f})
+#define BLACK ((float_rgb_t){.r = 0.0f, .g = 0.0f, .b = 0.0f})
+#define BLUE ((float_rgb_t){.r = 0.0f, .g = 0.0f, .b = 1.0f})
 
+// TODO: Replace aborts with better error handling
 inline static int _font_set_size(FT_Face face, const uint32_t font_size,
                                  const float xscale, const float yscale) {
 
@@ -32,9 +36,9 @@ inline static int _font_set_size(FT_Face face, const uint32_t font_size,
   int err = FT_Set_Pixel_Sizes(face, pix_width, pix_height);
   if (err) {
     LOG_ERR("FT_Set_Pixel_Sizes.");
-    return 0;
+    return -1;
   }
-  return 1;
+  return 0;
 }
 
 int application_load_font(struct application *app, const char *fname,
@@ -46,8 +50,7 @@ int application_load_font(struct application *app, const char *fname,
   }
 
   FT_Face next_font;
-  int err = FT_New_Face(app->ft_library, fname, 0, &next_font);
-  if (err) {
+  if (FT_New_Face(app->ft_library, fname, 0, &next_font) != 0) {
     LOG_ERR("FT_New_Face.");
     return 0;
   }
@@ -55,13 +58,13 @@ int application_load_font(struct application *app, const char *fname,
               next_font->family_name, next_font->style_name,
               next_font->num_glyphs);
 
-  err = FT_Select_Charmap(next_font, enc);
-  if (err) {
+  if (FT_Select_Charmap(next_font, enc) != 0) {
     LOG_ERR("FT_Select_Charmap.");
     return 0;
   }
 
-  if (!_font_set_size(next_font, font_size, app->win_xscale, app->win_yscale)) {
+  if (_font_set_size(next_font, font_size, app->win_xscale, app->win_yscale) !=
+      0) {
     LOG_ERR("font_set_size");
     return 0;
   }
@@ -122,9 +125,13 @@ void application_init(struct application *app, const struct config *conf) {
   log_set_output(stderr);
   LOG_INFO("Logging initialized.");
 
+  // ----- Load config -----
+  app->blink_duration = conf->cursor_blink_duration;
+  app->win_width = conf->horizontal_resolution;
+  app->win_height = conf->vertical_resolution;
+
   // ----- Initialize FreeType2 -----
-  int err = FT_Init_FreeType(&app->ft_library);
-  if (err) {
+  if (FT_Init_FreeType(&app->ft_library) != 0) {
     LOG_ERR("FT_Init_FreeType.");
     abort();
   }
@@ -141,8 +148,6 @@ void application_init(struct application *app, const struct config *conf) {
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
 
-  app->win_width = conf->horizontal_resolution;
-  app->win_height = conf->vertical_resolution;
   app->window =
       glfwCreateWindow(app->win_width, app->win_height, "Title", NULL, NULL);
   if (!app->window) {
@@ -250,8 +255,8 @@ void application_spawn_shell(struct application *app) {
   LOG_INFO("Shell spawned successfully.");
 }
 
-int application_read_bytes(struct input_buffer *ibuf, int fd);
-inline int application_read_bytes(struct input_buffer *ibuf, int fd) {
+static inline int application_read_bytes(struct input_buffer *ibuf,
+                                         const int fd) {
 
   // FIXME: This currently assumes that any escape sequences fit in the buffer
   // we allocate here. This may require changing the "handle_control_code"
@@ -285,6 +290,68 @@ inline int application_read_bytes(struct input_buffer *ibuf, int fd) {
   return bytes_read;
 }
 
+static inline void application_draw_screen(struct application *app,
+                                           const struct render_group *grp,
+                                           const float_rgb_t bg_color,
+                                           const float_rgb_t text_color,
+                                           const double frame_time,
+                                           const double ms_elapsed) {
+
+  // Render glyphs
+  glUseProgram(grp->shader_program);
+
+  // Initialze glyph textures
+  glActiveTexture(GL_TEXTURE0);
+  glBindVertexArray(grp->VAO);
+
+  // Render input buffer
+  float xpos = 0;
+  float ypos = app->win_height;
+  const int delta_x = grp->wd;
+  const int delta_y = grp->ht;
+  for (int row = 0; row < app->ibuf.nrows; row++) {
+    ypos -= delta_y;
+    int col = 0;
+    uint32_t codepoint;
+    while (col < app->ibuf.ncols &&
+           (codepoint = input_buf_at(&app->ibuf, row, col)) != 0) {
+
+      render_background(grp, xpos, ypos, bg_color);
+      render_glyph(grp, codepoint, xpos, ypos, text_color);
+
+      xpos += delta_x;
+      col++;
+    }
+
+    // Render the cursor
+    if (row == app->ibuf.crow && col == app->ibuf.ccol) {
+      if ((int)(1000 * frame_time) % (2 * app->blink_duration) <
+          app->blink_duration) {
+        render_background(grp, xpos, ypos, WHITE);
+      } else {
+        render_background(grp, xpos, ypos, bg_color);
+      }
+    }
+
+    xpos = 0;
+  }
+
+  // Render some debuf info
+  char txt[10];
+  snprintf(txt, 10, "%.0fmspf", ms_elapsed);
+  float text_x = app->win_width - delta_x * strlen(txt) - delta_y;
+  float text_y = app->win_height - delta_y;
+  render_text(grp, txt, text_x, text_y, 1, BLUE);
+
+  snprintf(txt, 10, "%.0ffps", 1000 / ms_elapsed);
+  text_x = app->win_width - delta_x * strlen(txt) - delta_y;
+  text_y = app->win_height - 2 * delta_y;
+  render_text(grp, txt, text_x, text_y, 1, BLUE);
+
+  glBindVertexArray(0);
+  glBindTexture(GL_TEXTURE_2D, 0);
+}
+
 void application_run_main(struct application *app) {
 
   // Gain access to the pty pair
@@ -307,16 +374,6 @@ void application_run_main(struct application *app) {
   // to the application context within callbacks.
   glfwSetWindowUserPointer(app->window, app);
 
-  // TODO: Get some better color processing
-  const float_rgb_t white = {.r = 1.0f, .g = 1.0f, .b = 1.0f};
-  const float_rgb_t black = {.r = 0.0f, .g = 0.0f, .b = 0.0f};
-  const float_rgb_t blue = {.r = 0.0f, .g = 0.0f, .b = 1.0f};
-  float_rgb_t text_color = white;
-  float_rgb_t back_color = black;
-
-  // Set cursor blink (ms)
-  int blink_duration = 750;
-
   double prev_frame_time = 0;
   while (!glfwWindowShouldClose(app->window)) {
 
@@ -325,9 +382,10 @@ void application_run_main(struct application *app) {
     double ms_elapsed = 1000 * (frame_time - prev_frame_time);
     prev_frame_time = frame_time;
 
-    // Poll master pseudoterminal device for possibility of IO
     // TODO: Create an integrated event system that can handle both this
     // and the events from glfw.
+
+    // Poll master pseudoterminal device for possibility of IO
     struct pollfd pollfds[1] = {
         (struct pollfd){
             .fd = app->mfd,             //
@@ -344,6 +402,19 @@ void application_run_main(struct application *app) {
       }
     }
 
+    int width, height;
+    glfwGetFramebufferSize(app->window, &width, &height);
+    render_group_set_view(&grp, width, height);
+
+    // Poll for window / input events
+    glfwPollEvents();
+
+    // Draw the screen
+    glViewport(0, 0, width, height);
+    glClear(GL_COLOR_BUFFER_BIT);
+    application_draw_screen(app, &grp, BLACK, WHITE, frame_time, ms_elapsed);
+    glfwSwapBuffers(app->window);
+
     // Poll system to see if the child process running the shell has exited
     int shell_proc_status;
     if (app->shell_pid ==
@@ -352,74 +423,6 @@ void application_run_main(struct application *app) {
       LOG_INFO("Closing GLFW window...");
       glfwSetWindowShouldClose(app->window, GLFW_TRUE);
     }
-
-    // Render screen
-    int width, height;
-    glfwGetFramebufferSize(app->window, &width, &height);
-
-    // Clear screen
-    glViewport(0, 0, width, height);
-    glClear(GL_COLOR_BUFFER_BIT);
-
-    // Render glyphs
-    glUseProgram(grp.shader_program);
-    render_group_set_view(&grp, width, height);
-
-    // Initialze glyph textures
-    glActiveTexture(GL_TEXTURE0);
-    glBindVertexArray(grp.VAO);
-
-    // Render input buffer
-    float xpos = 0;
-    float ypos = app->win_height;
-    const int delta_x = grp.wd;
-    const int delta_y = grp.ht;
-    for (int row = 0; row < app->ibuf.nrows; row++) {
-      ypos -= delta_y;
-      int col = 0;
-      uint32_t codepoint;
-      while (col < app->ibuf.ncols &&
-             (codepoint = input_buf_at(&app->ibuf, row, col)) != 0) {
-
-        render_background(&grp, xpos, ypos, back_color);
-        render_glyph(&grp, codepoint, xpos, ypos, text_color);
-
-        xpos += delta_x;
-        col++;
-      }
-
-      // Render the cursor
-      if (row == app->ibuf.crow && col == app->ibuf.ccol) {
-        if ((int)(1000 * frame_time) % (2 * blink_duration) < blink_duration) {
-          render_background(&grp, xpos, ypos, white);
-        } else {
-          render_background(&grp, xpos, ypos, back_color);
-        }
-      }
-
-      xpos = 0;
-    }
-
-    // Render some debuf info
-    char txt[10];
-    snprintf(txt, 10, "%.0fmspf", ms_elapsed);
-    float text_x = app->win_width - delta_x * strlen(txt) - delta_y;
-    float text_y = delta_y;
-    render_text(&grp, txt, text_x, text_y, 1, blue);
-
-    snprintf(txt, 10, "%.0ffps", 1000 / ms_elapsed);
-    text_x = app->win_width - delta_x * strlen(txt) - delta_y;
-    text_y = 2 * delta_y;
-    render_text(&grp, txt, text_x, text_y, 1, blue);
-
-    // LOG_MESSAGE(LOG_DEBUG, "%.0f mspf", ms_elapsed);
-
-    glBindVertexArray(0);
-    glBindTexture(GL_TEXTURE_2D, 0);
-
-    glfwSwapBuffers(app->window);
-    glfwPollEvents();
-    // glfwWaitEvents();
   }
 
   LOG_INFO("GLFW Window terminated.");
