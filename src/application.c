@@ -1,6 +1,7 @@
 #include <ctype.h>
 #include <poll.h>
 #include <sys/ioctl.h>
+#include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -230,14 +231,14 @@ void application_spawn_shell(struct application *app) {
   };
 
   app->sln_len = MAX_SL_NAME_LEN;
-  pid_t child_id = pty_fork(&app->mfd, app->sl_name, app->sln_len,
+  app->shell_pid = pty_fork(&app->mfd, app->sl_name, app->sln_len,
                             &termios_init, &sl_winsize);
-  if (child_id == -1) {
-    LOG_ERR("Cannot fork child.");
+  if (app->shell_pid == -1) {
+    LOG_ERR("Cannot spawn shell.");
     abort();
   }
 
-  if (child_id == 0) {
+  if (app->shell_pid == 0) {
     // Open a shell
     const char *shell = "/bin/sh";
     // LOG_INFO("Child process execing shell...");
@@ -341,6 +342,15 @@ void application_run_main(struct application *app) {
       if (pollfds[0].revents & POLLERR) {
         LOG_ERR("POLLERR on master pty.");
       }
+    }
+
+    // Poll system to see if the child process running the shell has exited
+    int shell_proc_status;
+    if (app->shell_pid ==
+        waitpid(app->shell_pid, &shell_proc_status, WNOHANG)) {
+      // If it has, close the window
+      LOG_INFO("Closing GLFW window...");
+      glfwSetWindowShouldClose(app->window, GLFW_TRUE);
     }
 
     // Render screen

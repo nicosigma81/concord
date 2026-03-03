@@ -28,6 +28,7 @@ struct application {
   int mfd;
   size_t sln_len;
   char sl_name[MAX_SL_NAME_LEN];
+  pid_t shell_pid;
 };
 
 struct config {
