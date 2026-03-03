@@ -7,7 +7,7 @@
 
 build/
 Testing/
-bld.sh
+build.sh
 CMakePresets.json
 .clangd
 plan.md

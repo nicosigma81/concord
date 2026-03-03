@@ -209,8 +209,8 @@ static inline int glyph_cache_get(struct glyph *gp, const FT_Face face,
 }
 
 inline void render_group_init_shaders(struct render_group *grp) {
-  if (!shader_load_from_file(&grp->shader_program, "data/shaders/vertex.shader",
-                             "data/shaders/fragment.shader")) {
+  if (!shader_load_from_file(&grp->shader_program, "shaders/vertex.glsl",
+                             "shaders/fragment.glsl")) {
     LOG_ERR("shader_load_from_file");
     abort();
   }

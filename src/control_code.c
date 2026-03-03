@@ -259,7 +259,7 @@ static inline int parse_control_sequence(struct control_sequence *cs,
   }
 
   if (byte_column < 2 || byte_column > 7) {
-    LOG_ERR("Unrecognized control sequence.");
+    LOG_ERR("Invalid control sequence.");
     return -1;
   }
   cs->final_byte = buf[idx];
@@ -268,6 +268,8 @@ static inline int parse_control_sequence(struct control_sequence *cs,
   cs->type = CONTROL_SEQUENCE_UNRECOGNIZED;
   if (!has_intermed_byte && cs->num_pparams == 0) {
     cs->type = cs->final_byte;
+  } else {
+    LOG_WARN("Control sequence with private parameter discarded.");
   }
 
   return idx + 1;
@@ -349,10 +351,10 @@ void control_sequence_perform_function(struct input_buffer *ibuf,
       break;
     }
   case CONTROL_SEQUENCE_DSR:
-    LOG_ERR("'ESC_CURSOR_REQUEST_POS' Not implemented.");
+    LOG_ERR("'CONTROL_SEQUENCE_DSR' Not implemented.");
     break;
   case CONTROL_SEQUENCE_DL:
-    LOG_ERR("'ESC_CURSOR_UP_ONE_SCROLL' Not implemented.");
+    LOG_ERR("'CONTROL_SEQUENCE_DL' Not implemented.");
     break;
   case CONTROL_SEQUENCE_ED:
     if (cs->num_params != 0 && cs->num_params != 1) {
@@ -402,19 +404,19 @@ void control_sequence_perform_function(struct input_buffer *ibuf,
     }
     break;
   case CONTROL_SEQUENCE_SGR:
-    LOG_ERR("'ESC_COLOR_GRAPHICS' Not implemented.");
+    LOG_ERR("'CONTROL_SEQUENCE_SGR' Not implemented.");
     break;
   case CONTROL_SEQUENCE_SM:
-    LOG_ERR("'ESC_SET_MODE' Not implemented.");
+    LOG_ERR("'CONTROL_SEQUENCE_SM' Not implemented.");
     break;
   case CONTROL_SEQUENCE_RM:
-    LOG_ERR("'ESC_RESET_MODE' Not implemented.");
+    LOG_ERR("'CONTROL_SEQUENCE_RM' Not implemented.");
     break;
   case CONTROL_SEQUENCE_SCP:
-    LOG_ERR("'ESC_CURSOR_SAVE_POS_SCO' Not implemented.");
+    LOG_ERR("'CONTROL_SEQUENCE_SCP' Not implemented.");
     break;
   case CONTROL_SEQUENCE_RCP:
-    LOG_ERR("'ESC_CURSOR_RESTORE_POS_SCO' Not implemented.");
+    LOG_ERR("'CONTROL_SEQUENCE_RCP' Not implemented.");
     break;
   default:
   case CONTROL_SEQUENCE_UNRECOGNIZED:

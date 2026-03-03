@@ -313,8 +313,8 @@ void application_run_main(struct application *app) {
   float_rgb_t text_color = white;
   float_rgb_t back_color = black;
 
-  // Set cursor blink
-  int blink_duration = 1;
+  // Set cursor blink (ms)
+  int blink_duration = 750;
 
   double prev_frame_time = 0;
   while (!glfwWindowShouldClose(app->window)) {
@@ -380,7 +380,7 @@ void application_run_main(struct application *app) {
 
       // Render the cursor
       if (row == app->ibuf.crow && col == app->ibuf.ccol) {
-        if ((int)frame_time % (2 * blink_duration) < blink_duration) {
+        if ((int)(1000 * frame_time) % (2 * blink_duration) < blink_duration) {
           render_background(&grp, xpos, ypos, white);
         } else {
           render_background(&grp, xpos, ypos, back_color);
