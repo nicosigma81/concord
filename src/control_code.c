@@ -1,4 +1,5 @@
 #include <ctype.h>
+#include <stdint.h>
 #include <unistd.h>
 
 #include "control_code.h"
@@ -6,10 +7,11 @@
 #include "logging.h"
 
 // TODO: Check validity of / remove these hard-coded limits later
-#define MAX_PARAM_STRING_NUM 100
-#define MAX_INTERMEDIATE_SIZE 200
+#define MAX_PARAM_NUM 200
+#define MAX_INTERMEDIATE_LEN 100
 
-#define C0_CARET_NOTATION(_code) (0x40 ^ _code)
+#define GET_BYTE_COLUMN(_byte) ((0xff & _byte) >> 4)
+#define C1_CODE_FROM_ESC_FINAL_BYTE(_fbyte) (0xc0 ^ _fbyte)
 
 typedef enum {
   C0_CONTROL_NULL = '\0',
@@ -80,255 +82,389 @@ typedef enum {
   C1_CONTROL_APC = 0x9f,
 } C1ControlCode_t;
 
-// NOTE: This enum has value equal to the final byte of the escape sequence,
-// which identifies its control function.
 typedef enum {
-  ESC_CURSOR_UP_N = 'A',
-  ESC_CURSOR_DOWN_N = 'B',
-  ESC_CURSOR_RIGHT_N = 'C',
-  ESC_CURSOR_LEFT_N = 'D',
-  ESC_CURSOR_NEXT_N_DOWN = 'E',
-  ESC_CURSOR_PREV_N_UP = 'F',
-  ESC_CURSOR_TO_COL_N = 'G',
-  ESC_CURSOR_HOME_OR_LOC = 'H',
-  ESC_CURSOR_TO_LOC = 'f',
-  ESC_CURSOR_REQUEST_POS = 'n',
-  ESC_CURSOR_UP_ONE_SCROLL = 'M',
-  ESC_CURSOR_SAVE_POS_DEC = '7',
-  ESC_CURSOR_RESTORE_POS_DEC = '8',
-  ESC_CURSOR_SAVE_POS_SCO = 's',
-  ESC_CURSOR_RESTORE_POS_SCO = 'u',
-  ESC_ERASE_IN_SCREEN = 'J',
-  ESC_ERASE_IN_LINE = 'K',
-  ESC_COLOR_GRAPHICS = 'm',
-  ESC_SET_MODE = 'h',
-  ESC_RESET_MODE = 'l',
-} EscapeCodeFinalByte_t;
+  ESC_SAVE_POS_DEC = 0x37,
+  ESC_RESTORE_POS_DEC = 0x38,
+} FpControlType_t;
 
-#if 0
-static inline int parse_escape(const char *buf, const size_t bufsize,
-                               char *inter, size_t *num_inter, char *final) {
+typedef enum {
+  ESC_FS_DMI = 0x60,
+  ESC_FS_INT = 0x61,
+  ESC_FS_EMI = 0x62,
+  ESC_FS_RIS = 0x63,
+  ESC_FS_CMD = 0x64,
+  ESC_FS_LS2 = 0x6e,
+  ESC_FS_LS3 = 0x6f,
+  ESC_FS_LS3R = 0x7c,
+  ESC_FS_LS2R = 0x7d,
+  ESC_FS_LS1R = 0x7e,
+} FsControlType_t;
+
+typedef enum {
+  ESC_NUMERIC_TYPE,
+  ESC_PRIVATE_CONTROL,
+  ESC_C1_CONTROL,
+  ESC_FS_CONTROL,
+} ESCSequenceType_t;
+
+struct escape_sequence {
+  char final_byte;
+  uint8_t numeric_type;
+  FpControlType_t fp_type;
+  C1ControlCode_t fe_type;
+  FsControlType_t fs_type;
+  ESCSequenceType_t type;
+};
+
+// NOTE: This enum has value equal to the final byte of the control sequence,
+// which identifies its control function together with a potential intermediate
+// byte.
+typedef enum {
+  CONTROL_SEQUENCE_CCU = 'A', // Standardized
+  CONTROL_SEQUENCE_CUD = 'B',
+  CONTROL_SEQUENCE_CUF = 'C',
+  CONTROL_SEQUENCE_CUB = 'D',
+  CONTROL_SEQUENCE_CNL = 'E',
+  CONTROL_SEQUENCE_CPL = 'F',
+  CONTROL_SEQUENCE_CHA = 'G',
+  CONTROL_SEQUENCE_CUP = 'H',
+  CONTROL_SEQUENCE_ED = 'J',
+  CONTROL_SEQUENCE_EL = 'K',
+  CONTROL_SEQUENCE_DL = 'M',
+  CONTROL_SEQUENCE_HVP = 'f',
+  CONTROL_SEQUENCE_SM = 'h',
+  CONTROL_SEQUENCE_RM = 'l',
+  CONTROL_SEQUENCE_SGR = 'm',
+  CONTROL_SEQUENCE_DSR = 'n',
+  CONTROL_SEQUENCE_SCP = 's',
+  CONTROL_SEQUENCE_RCP = 'u',
+  CONTROL_SEQUENCE_UNRECOGNIZED = -1,
+} ControlSequenceType_t;
+
+struct control_sequence {
+  uint32_t num_params;
+  double *params;
+  uint32_t num_pparams;
+  char *pparams;
+  char final_byte;
+  ControlSequenceType_t type;
+};
+
+static inline void control_sequence_init(struct control_sequence *cs) {
+  cs->params = malloc(MAX_PARAM_NUM * sizeof(double));
+  if (cs->params == NULL) {
+    LOG_ERR("Cannot allocate space for control sequence params.");
+    abort();
+  }
+
+  cs->pparams = malloc(MAX_PARAM_NUM);
+  if (cs->pparams == NULL) {
+    LOG_ERR("Cannot allocate space for control sequence params.");
+    abort();
+  }
+}
+
+static inline void control_sequence_free(struct control_sequence *cs) {
+  free(cs->params);
+  free(cs->pparams);
+}
+
+static inline int parse_escape_sequence(struct escape_sequence *seq,
+                                        const char *buf, const size_t bufsize) {
   // Assuming byte immediately previous to buf[0] is ESC, parse the escape
-  // sequence into relevant components.
+  // sequence into relevant components. Returns the index of the next byte
+  // after the final byte of the escape sequence, relative to the starting
+  // position
 
+  size_t num_inter = 0;
+  char inter[MAX_INTERMEDIATE_LEN];
   for (int idx = 0; idx < bufsize; idx++) {
-    if ((buf[idx] & (~0x2f)) == 0) {
-      inter[(*num_inter)++] = buf[idx];
+    int byte_column = GET_BYTE_COLUMN(buf[idx]);
+    if (byte_column == 2) {
+      inter[num_inter++] = buf[idx];
+    } else if (3 <= byte_column && byte_column <= 7) {
+      seq->final_byte = buf[idx];
+      if (byte_column == 3) {
+        seq->type = ESC_PRIVATE_CONTROL;
+      } else if (4 <= byte_column && byte_column < 6) {
+        seq->type = ESC_C1_CONTROL;
+      } else {
+        seq->type = ESC_FS_CONTROL;
+      }
+      seq->numeric_type = 0x0f & inter[0];
+      seq->fe_type = C1_CODE_FROM_ESC_FINAL_BYTE(seq->final_byte);
+      seq->fs_type = seq->final_byte;
+      return idx + 1;
     } else {
-      *final = buf[idx];
-      return idx;
+      break;
     }
   }
   return -1;
 }
-#endif
 
-static inline void parse_param_string(char *buf, int *idx_p, int vals[],
-                                      int *num) {
-  // FIXME: This is not a complete implementation (cannot handle 0x3a
-  // separator chars).
+static inline int parse_control_sequence(struct control_sequence *cs,
+                                         const char *buf,
+                                         const size_t bufsize) {
 
-  *num = 0;
-  int should_stop = 0;
-  while (!should_stop) {
-    if (isdigit(buf[*idx_p])) {
-      vals[*num] = 10 * vals[*num] + (buf[*idx_p] - '0');
-      (*idx_p)++;
-    } else if (buf[*idx_p] == ';') {
-      vals[++(*num)] = 0;
-    } else {
-      should_stop = 1;
+  // Assuming the character immediately previous to buf[0] is CSI, parse the
+  // control sequence into relevant components. Returns the index of the next
+  // byte after the final byte of the control sequence, relative to the starting
+  // position
+
+  cs->num_params = 0;
+  cs->num_pparams = 0;
+
+  // Parse parameter string sequence
+  int idx = 0;
+  double accum = 0;
+  double int_part = 0;
+  int is_frac_part = 0;
+  while (idx < bufsize) {
+    if (GET_BYTE_COLUMN(buf[idx]) != 3) {
+      break;
     }
+
+    if (cs->num_params > MAX_PARAM_NUM || cs->num_pparams > MAX_PARAM_NUM) {
+      LOG_ERR("Could not parse control sequence. Exceeded maximum parameter "
+              "list size.");
+      break;
+    }
+
+    if (isdigit(buf[idx])) {
+      int digit = (buf[idx] - '0');
+      if (!is_frac_part) {
+        accum = 10 * accum + digit;
+      } else {
+        accum = (accum + digit) / 10;
+      }
+    } else if (buf[idx] == ',') {
+      is_frac_part = 1;
+      int_part = accum;
+      accum = 0;
+    } else if (buf[idx] == ';') {
+      cs->params[cs->num_params++] = int_part + accum;
+    } else {
+      cs->pparams[cs->num_pparams++] = buf[idx];
+    }
+    idx++;
   }
+
+  // NOTE: If the next byte is an intermediate byte, we don't handle it (for
+  // now).
+  int has_intermed_byte = 0;
+  int byte_column = GET_BYTE_COLUMN(buf[idx]);
+  if (byte_column == 2) {
+    has_intermed_byte = 1;
+    LOG_WARN("Control sequences with intermediate bytes are not supported.");
+  }
+
+  if (byte_column < 2 || byte_column > 7) {
+    LOG_ERR("Unrecognized control sequence.");
+    return -1;
+  }
+  cs->final_byte = buf[idx];
+
+  // This is true temporarily, since we are ignoring intermediate bytes.
+  cs->type = CONTROL_SEQUENCE_UNRECOGNIZED;
+  if (!has_intermed_byte && cs->num_pparams == 0) {
+    cs->type = cs->final_byte;
+  }
+
+  return idx + 1;
 }
 
-void control_sequence_perform_function(struct input_buffer *ibuf, char *linebuf,
-                                       int *byte_idx_p) {
-
-  if (linebuf[(*byte_idx_p)++] != '[') {
-    LOG_ERR("Not a valid control sequence.");
-    return;
-  }
-
-  int is_screen_mode = 0;
-  if (linebuf[*byte_idx_p] == '=') {
-    is_screen_mode = 1;
-    (*byte_idx_p)++;
-  }
-
-  int num_params = 0;
-  int param_vals[MAX_PARAM_STRING_NUM];
-  parse_param_string(linebuf, byte_idx_p, param_vals, &num_params);
+void control_sequence_perform_function(struct input_buffer *ibuf,
+                                       const struct control_sequence *cs) {
 
   int new_row = ibuf->crow;
   int new_col = ibuf->ccol;
 
-  EscapeCodeFinalByte_t endch = linebuf[*byte_idx_p];
-  switch (endch) {
-  case ESC_CURSOR_UP_N:
-    if (num_params != 1) {
+  switch (cs->type) {
+  case CONTROL_SEQUENCE_CCU:
+    if (cs->num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_row = ibuf->crow - param_vals[0];
+    new_row = ibuf->crow - cs->params[0];
     input_buffer_set_cursor_pos(ibuf, new_row, new_col);
     break;
-  case ESC_CURSOR_DOWN_N:
-    if (num_params != 1) {
+  case CONTROL_SEQUENCE_CUD:
+    if (cs->num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_row = ibuf->crow + param_vals[0];
+    new_row = ibuf->crow + cs->params[0];
     input_buffer_set_cursor_pos(ibuf, new_row, new_col);
     break;
-  case ESC_CURSOR_RIGHT_N:
-    if (num_params != 1) {
+  case CONTROL_SEQUENCE_CUF:
+    if (cs->num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_col = ibuf->ccol - param_vals[0];
+    new_col = ibuf->ccol - cs->params[0];
     input_buffer_set_cursor_pos(ibuf, new_row, new_col);
     break;
-  case ESC_CURSOR_LEFT_N:
-    if (num_params != 1) {
+  case CONTROL_SEQUENCE_CUB:
+    if (cs->num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_col = ibuf->ccol - param_vals[0];
+    new_col = ibuf->ccol - cs->params[0];
     input_buffer_set_cursor_pos(ibuf, new_row, new_col);
     break;
-  case ESC_CURSOR_NEXT_N_DOWN:
-    if (num_params != 1) {
+  case CONTROL_SEQUENCE_CNL:
+    if (cs->num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_row = ibuf->crow + param_vals[0] + 1;
+    new_row = ibuf->crow + cs->params[0] + 1;
     input_buffer_set_cursor_pos(ibuf, new_row, 0);
     break;
-  case ESC_CURSOR_PREV_N_UP:
-    if (num_params != 1) {
+  case CONTROL_SEQUENCE_CPL:
+    if (cs->num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_row = ibuf->crow - param_vals[0] - 1;
+    new_row = ibuf->crow - cs->params[0] - 1;
     input_buffer_set_cursor_pos(ibuf, new_row, 0);
     break;
-  case ESC_CURSOR_TO_COL_N:
-    if (num_params != 1) {
+  case CONTROL_SEQUENCE_CHA:
+    if (cs->num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    input_buffer_set_cursor_pos(ibuf, new_row, param_vals[0]);
+    input_buffer_set_cursor_pos(ibuf, new_row, cs->params[0]);
     break;
-  case ESC_CURSOR_TO_LOC:
-  case ESC_CURSOR_HOME_OR_LOC:
-    if (num_params == 0 && linebuf[*byte_idx_p] == ESC_CURSOR_TO_LOC) {
+  case CONTROL_SEQUENCE_HVP:
+  case CONTROL_SEQUENCE_CUP:
+    if (cs->num_params == 0 && cs->type == CONTROL_SEQUENCE_HVP) {
       LOG_ERR("Unrecognized escape sequence '\\ef'.");
       break;
     }
     input_buffer_set_cursor_pos(ibuf, 0, 0);
-    if (num_params == 2) {
-      input_buffer_set_cursor_pos(ibuf, param_vals[0], param_vals[1]);
+    if (cs->num_params == 2) {
+      input_buffer_set_cursor_pos(ibuf, cs->params[0], cs->params[1]);
     } else {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-  case ESC_CURSOR_REQUEST_POS:
+  case CONTROL_SEQUENCE_DSR:
     LOG_ERR("'ESC_CURSOR_REQUEST_POS' Not implemented.");
     break;
-  case ESC_CURSOR_UP_ONE_SCROLL:
+  case CONTROL_SEQUENCE_DL:
     LOG_ERR("'ESC_CURSOR_UP_ONE_SCROLL' Not implemented.");
     break;
-  case ESC_CURSOR_SAVE_POS_DEC:
-    LOG_ERR("'ESC_CURSOR_SAVE_POS_DEC' Not implemented.");
-    break;
-  case ESC_CURSOR_RESTORE_POS_DEC:
-    LOG_ERR("'ESC_CURSOR_RESTORE_POS_DEC' Not implemented.");
-    break;
-  case ESC_CURSOR_SAVE_POS_SCO:
-    LOG_ERR("'ESC_CURSOR_SAVE_POS_SCO' Not implemented.");
-    break;
-  case ESC_CURSOR_RESTORE_POS_SCO:
-    LOG_ERR("'ESC_CURSOR_RESTORE_POS_SCO' Not implemented.");
-    break;
-  case ESC_ERASE_IN_SCREEN:
-    if (num_params != 0 && num_params != 1) {
+  case CONTROL_SEQUENCE_ED:
+    if (cs->num_params != 0 && cs->num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    if (num_params == 0 || (num_params == 1 && param_vals[0] == 0)) {
+    if (cs->num_params == 0 || (cs->num_params == 1 && cs->params[0] == 0)) {
       // Erase from cursor until end of screen
       input_buffer_erase_to_end(ibuf);
       break;
     }
-    if (param_vals[0] == 1) {
+    if (cs->params[0] == 1) {
       // Erase from cursor until beginning of screen
       input_buffer_erase_to_beginning(ibuf);
       break;
     }
-    if (param_vals[0] == 2) {
+    if (cs->params[0] == 2) {
       // Erase entire screen
       input_buffer_clear(ibuf);
       break;
     }
-    if (param_vals[0] == 3) {
+    if (cs->params[0] == 3) {
       // Erase saved lines
       LOG_ERR("Erasing saved lines not implemented.");
       break;
     }
     break;
-  case ESC_ERASE_IN_LINE:
-    if (num_params != 0 && num_params != 1) {
+  case CONTROL_SEQUENCE_EL:
+    if (cs->num_params != 0 && cs->num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    if (num_params == 0 || (num_params == 1 && param_vals[0] == 0)) {
+    if (cs->num_params == 0 || (cs->num_params == 1 && cs->params[0] == 0)) {
       // Erase from cursor until end of line
       input_buffer_erase_to_end_of_line(ibuf);
       break;
     }
-    if (param_vals[0] == 1) {
+    if (cs->params[0] == 1) {
       // Erase from cursor until beginning of line
       input_buffer_erase_to_start_of_line(ibuf);
       break;
     }
-    if (param_vals[0] == 2) {
+    if (cs->params[0] == 2) {
       // Erase entire line
       input_buffer_erase_line(ibuf);
       break;
     }
     break;
-  case ESC_COLOR_GRAPHICS:
+  case CONTROL_SEQUENCE_SGR:
     LOG_ERR("'ESC_COLOR_GRAPHICS' Not implemented.");
     break;
-  case ESC_SET_MODE:
-    if (!is_screen_mode) {
-      LOG_ERR("Invalid escape sequence.");
-    }
+  case CONTROL_SEQUENCE_SM:
     LOG_ERR("'ESC_SET_MODE' Not implemented.");
     break;
-  case ESC_RESET_MODE:
-    if (!is_screen_mode) {
-      LOG_ERR("Invalid escape sequence.");
-    }
+  case CONTROL_SEQUENCE_RM:
     LOG_ERR("'ESC_RESET_MODE' Not implemented.");
+    break;
+  case CONTROL_SEQUENCE_SCP:
+    LOG_ERR("'ESC_CURSOR_SAVE_POS_SCO' Not implemented.");
+    break;
+  case CONTROL_SEQUENCE_RCP:
+    LOG_ERR("'ESC_CURSOR_RESTORE_POS_SCO' Not implemented.");
+    break;
+  default:
+  case CONTROL_SEQUENCE_UNRECOGNIZED:
+    LOG_ERR("Control sequence unrecognized.");
     break;
   }
 }
 
-int escape_code_perform_function(struct input_buffer *ibuf, char *linebuf,
-                                 int *byte_idx_p) {
+int handle_escape_sequence(struct input_buffer *ibuf, const char *buf,
+                           const size_t bufsize) {
 
-  if (linebuf[(*byte_idx_p)++] != C0_CONTROL_ESC) {
+  int idx = 0;
+  if (buf[idx] != C0_CONTROL_ESC) {
     return -1;
   }
-  control_sequence_perform_function(ibuf, linebuf, byte_idx_p);
+  idx++;
 
-  return 0;
+  struct escape_sequence seq;
+  int seq_len = parse_escape_sequence(&seq, &buf[idx], bufsize - idx);
+  if (seq_len == -1) {
+    LOG_ERR("Invalid escape sequence.");
+    return -1;
+  }
+  idx += seq_len;
+
+  if (seq.type == ESC_C1_CONTROL && seq.fe_type == C1_CONTROL_CSI) {
+
+    struct control_sequence cs;
+    control_sequence_init(&cs);
+
+    seq_len = parse_control_sequence(&cs, &buf[idx], bufsize - idx);
+    if (seq_len == -1) {
+      LOG_ERR("Invalid control sequence.");
+      return -1;
+    }
+    idx += seq_len;
+
+    control_sequence_perform_function(ibuf, &cs);
+    control_sequence_free(&cs);
+
+  } else {
+    LOG_WARN("Non-CSI escape sequences currently unhandled.");
+    return -1;
+  }
+
+  return idx;
 }
 
-inline void handle_control_code(struct input_buffer *ibuf, char *linebuf,
-                                int *byte_idx_p) {
+inline int handle_control_code(struct input_buffer *ibuf, const char *buf,
+                               const size_t bufsize) {
 
   // NOTE: This handles the control codes whose behavior is specified by the
   // Unicode standard, for future compatability. All are C0 control codes
@@ -339,13 +475,19 @@ inline void handle_control_code(struct input_buffer *ibuf, char *linebuf,
   // depends on the platform. For now, LF advance the cursor one line down, and
   // CR sets the cursor to column 0. NEL does both (i.e. same as CRLF).
 
-  int ch = linebuf[*byte_idx_p];
-  if (ch == C1_CONTROL_NEL) {
+  // FIXME (VERY IMPORTANT): Need to pass in buffer size to this function and
+  // all that it calls, otherwise we risk overrunning the buffer upon recieving
+  // a malformed control code.
+
+#if 0
+  if (buf[0] == C1_CONTROL_NEL) {
     input_buffer_return_carridge(ibuf);
     input_buffer_linefeed(ibuf);
   }
+#endif
 
-  C0ControlCode_t code = ch;
+  int offset = 1;
+  C0ControlCode_t code = buf[0];
   switch (code) {
   case C0_CONTROL_BEL:
     LOG_ERR("Bell not implemented.");
@@ -368,11 +510,16 @@ inline void handle_control_code(struct input_buffer *ibuf, char *linebuf,
     input_buffer_return_carridge(ibuf);
     break;
   case C0_CONTROL_ESC:
-    escape_code_perform_function(ibuf, linebuf, byte_idx_p);
+    offset = handle_escape_sequence(ibuf, buf, bufsize);
+    if (offset == -1) {
+      // Error handling escape sequence, so dont do anything
+    }
     break;
   default:
     LOG_MESSAGE(LOG_ERROR, "Control code ^%c not handled.",
                 C0_CARET_NOTATION(code));
     break;
   }
+
+  return offset;
 }

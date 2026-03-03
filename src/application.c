@@ -252,6 +252,11 @@ void application_spawn_shell(struct application *app) {
 int application_read_bytes(struct input_buffer *ibuf, int fd);
 inline int application_read_bytes(struct input_buffer *ibuf, int fd) {
 
+  // FIXME: This currently assumes that any escape sequences fit in the buffer
+  // we allocate here. This may require changing the "handle_control_code"
+  // functionality to modally work one character at a time (like it is supposed
+  // to).
+
   size_t bufsz = 1024;
   char *buf = malloc_chk(bufsz);
 
@@ -259,17 +264,20 @@ inline int application_read_bytes(struct input_buffer *ibuf, int fd) {
   if ((bytes_read = read(fd, buf, bufsz)) <= 0) {
     return -1;
   }
-  LOG_MESSAGE(LOG_DEBUG, "Read %lu bytes.", bytes_read);
 
-  for (int i = 0; i < bytes_read; i++) {
+  int i = 0;
+  while (i < bytes_read) {
     if (iscntrl(buf[i])) {
-      LOG_MESSAGE(LOG_DEBUG, "Read control character ^%c.", 0x40 ^ buf[i]);
-      handle_control_code(ibuf, buf, &i);
+      LOG_MESSAGE(LOG_DEBUG, "Read control character ^%c.",
+                  C0_CARET_NOTATION(buf[i]));
+      i += handle_control_code(ibuf, &buf[i], bytes_read - i);
     } else if (isprint(buf[i])) {
+      LOG_MESSAGE(LOG_DEBUG, "Read character %c.", buf[i]);
       // FIXME: This is only capable of recieving ASCII characters as input
       // Need to be able to decode unicode in order to fix this
       uint32_t codepoint = buf[i];
       input_buffer_push_codepoint(ibuf, codepoint);
+      i++;
     }
   }
 

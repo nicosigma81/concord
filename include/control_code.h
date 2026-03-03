@@ -3,7 +3,9 @@
 
 #include "input_buffer.h"
 
-void handle_control_code(struct input_buffer *ibuf, char *linebuf,
-                         int *byte_idx_p);
+#define C0_CARET_NOTATION(_code) (0x40 ^ _code)
+
+int handle_control_code(struct input_buffer *ibuf, const char *buf,
+                        const size_t bufsize);
 
 #endif
