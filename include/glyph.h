@@ -35,11 +35,10 @@ void render_group_set_view(const struct render_group *grp, const double w,
 
 void render_background(const struct render_group *grp, const float x,
                        const float y, const float_rgb_t color);
-void render_glyph(const struct render_group *grp, const uint32_t codept,
-                  const float x, const float y, const float_rgb_t color);
+uint32_t render_glyph(const struct render_group *grp, const uint32_t codept,
+                      const float x, const float y, const float_rgb_t color);
 
 void render_text(const struct render_group *grp, const char *text,
-                 const float x, const float y, const float scale,
-                 const float_rgb_t color);
+                 const float x, const float y, const float_rgb_t color);
 
 #endif

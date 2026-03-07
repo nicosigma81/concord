@@ -297,7 +297,6 @@ static inline void application_draw_screen(struct application *app,
                                            const double frame_time,
                                            const double ms_elapsed) {
 
-  // Render glyphs
   glUseProgram(grp->shader_program);
 
   // Initialze glyph textures
@@ -323,7 +322,7 @@ static inline void application_draw_screen(struct application *app,
       col++;
     }
 
-    // Render the cursor
+    // Draw the cursor
     if (row == app->ibuf.crow && col == app->ibuf.ccol) {
       if ((int)(1000 * frame_time) % (2 * app->blink_duration) <
           app->blink_duration) {
@@ -341,12 +340,12 @@ static inline void application_draw_screen(struct application *app,
   snprintf(txt, 10, "%.0fmspf", ms_elapsed);
   float text_x = app->win_width - delta_x * strlen(txt) - delta_y;
   float text_y = app->win_height - delta_y;
-  render_text(grp, txt, text_x, text_y, 1, BLUE);
+  render_text(grp, txt, text_x, text_y, BLUE);
 
   snprintf(txt, 10, "%.0ffps", 1000 / ms_elapsed);
   text_x = app->win_width - delta_x * strlen(txt) - delta_y;
   text_y = app->win_height - 2 * delta_y;
-  render_text(grp, txt, text_x, text_y, 1, BLUE);
+  render_text(grp, txt, text_x, text_y, BLUE);
 
   glBindVertexArray(0);
   glBindTexture(GL_TEXTURE_2D, 0);
@@ -373,6 +372,11 @@ void application_run_main(struct application *app) {
   // Set ourselves as the user window pointer in glfw, so that we have access
   // to the application context within callbacks.
   glfwSetWindowUserPointer(app->window, app);
+
+  // NOTE: What the default swap interval (how many monitor refreshes glfw
+  // should wait before swapping the buffers) depends on the platform. On linux,
+  // it seems to be 1 by default (i.e. vsync enabled by default).
+  glfwSwapInterval(0);
 
   double prev_frame_time = 0;
   while (!glfwWindowShouldClose(app->window)) {
@@ -402,6 +406,9 @@ void application_run_main(struct application *app) {
       }
     }
 
+    // NOTE: This snippet getting the framebuffer size was from the glfw
+    // example code. Do we really have to do this every time we loop? Would
+    // it not be sufficient to handle resizing events with a callback?
     int width, height;
     glfwGetFramebufferSize(app->window, &width, &height);
     render_group_set_view(&grp, width, height);
@@ -409,7 +416,7 @@ void application_run_main(struct application *app) {
     // Poll for window / input events
     glfwPollEvents();
 
-    // Draw the screen
+    // Draw the input buffer to the screen
     glViewport(0, 0, width, height);
     glClear(GL_COLOR_BUFFER_BIT);
     application_draw_screen(app, &grp, BLACK, WHITE, frame_time, ms_elapsed);

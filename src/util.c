@@ -3,7 +3,7 @@
 
 #include "util.h"
 
-void *malloc_chk(size_t n) {
+inline void *malloc_chk(size_t n) {
 
   void *ptr = malloc(n);
   if (ptr == NULL && n != 0) {

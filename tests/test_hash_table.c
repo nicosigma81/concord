@@ -13,6 +13,8 @@ int test_hash_table() {
   ht_init(&ht);
   printf("Hash table initialized with %d slots.\n", ht.table_size);
 
+  // NOTE: This number forces a table rehash, assuming we start at the minimum
+  // table size of 2^16
   const uint32_t num_pairs = 60000;
 
   uint32_t keys[num_pairs];
@@ -31,6 +33,18 @@ int test_hash_table() {
   }
 
   for (int i = 0; i < num_pairs; i++) {
+
+    // NOTE: Part of the reason the test takes so long is because we are
+    // doing an O(n^2) check to determine which value should actually end up
+    // being in the hash table at a particular key.
+    //
+    // Specifically, if there are duplicate keys that were randomly generated,
+    // the correct behavior is to overwrite the previous value at that key,
+    // and so we have to check entries against the last value inserted into
+    // the table.
+    //
+    // This is to say that the test time does not reflect the average
+    // performance.
 
     // Ensure we are checkinig against the last value the key was set to
     uint32_t val = vals[i];

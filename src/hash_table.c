@@ -9,6 +9,12 @@
 #define HASH_TABLE_MIN_LOAD 0.12
 #define HASH_TABLE_MAX_LOAD 0.5
 
+// TODO: Consider using Zorbist hashing here
+//
+// Also, in order for universal hash function guarantees to apply, surely we
+// should be randomizing the hash function each time we initialize the table
+// right...
+
 // Fibonacci hash
 static inline uint32_t hash_uint32(uint32_t key, const int size_exp) {
   key ^= key >> (32 - size_exp);
@@ -34,6 +40,9 @@ inline void ht_free(struct uint32_hash_table *ht) { free(ht->table); }
 
 static inline int _ht_linear_probe(const struct uint32_hash_table *ht,
                                    const uint32_t key, uint32_t *idx) {
+
+  // NOTE: Returns 1 if an exact match for the key was found
+
   while (*idx < ht->table_size && ht->table[*idx].occupied) {
     if (ht->table[*idx].key == key) {
       return 1;
@@ -54,23 +63,34 @@ static inline int _ht_set(struct uint32_hash_table *ht, const uint32_t key,
     return -1;
   }
 
-  if (found || !ht->table[idx].occupied) {
-    ht->table[idx].occupied = 1;
-    ht->table[idx].key = key;
-    ht->table[idx].val = val;
-    ht->num_elems++;
-    return 0;
+  // NOTE: This condition may be redundant, since if the function
+  // _ht_linear_probe returns at all, then at least one of the two conditions
+  // has to have been true, or the table ran out of space, which we already
+  // check for.
+  if (!found && ht->table[idx].occupied) {
+    return -1;
   }
 
-  return -1;
+  ht->table[idx].occupied = 1;
+  ht->table[idx].key = key;
+  ht->table[idx].val = val;
+  ht->num_elems++;
+  return 0;
 }
 
 static inline void _ht_rehash(struct uint32_hash_table *ht,
                               const int new_size_exp) {
 
+  // Don't rehash if it wouldn't change anything
+  if (new_size_exp == ht->table_size_exp) {
+    return;
+  }
+
   struct uint32_hash_table new_table;
   _ht_init(&new_table, new_size_exp);
   for (int i = 0; i < ht->table_size; i++) {
+    // NOTE: Can we maintain a list of occupied entries so that we don't have
+    // to loop through the whole table each time?
     if (ht->table[i].occupied) {
       _ht_set(&new_table, ht->table[i].key, ht->table[i].val);
     }
@@ -85,27 +105,18 @@ inline int ht_set(struct uint32_hash_table *ht, const uint32_t key,
   if (HASH_TABLE_MAX_LOAD * ht->table_size < ht->num_elems &&
       ht->table_size_exp != HASH_TABLE_MAX_SIZE_EXP) {
     int newexp = ht->table_size_exp + 1;
-    if (newexp > HASH_TABLE_MAX_SIZE_EXP) {
-      newexp = HASH_TABLE_MAX_SIZE_EXP;
-    }
     _ht_rehash(ht, newexp);
   }
 
   if (HASH_TABLE_MIN_LOAD * ht->table_size > ht->num_elems &&
       ht->table_size_exp != HASH_TABLE_MIN_SIZE_EXP) {
-    uint32_t newexp = ht->table_size_exp - 1;
-    if (newexp < HASH_TABLE_MIN_SIZE_EXP) {
-      newexp = HASH_TABLE_MIN_SIZE_EXP;
-    }
+    int newexp = ht->table_size_exp - 1;
     _ht_rehash(ht, newexp);
   }
 
   if (_ht_set(ht, key, val) == -1) {
     if (ht->table_size_exp != HASH_TABLE_MAX_SIZE_EXP) {
       uint32_t newexp = ht->table_size + 1;
-      if (newexp > HASH_TABLE_MAX_SIZE_EXP) {
-        newexp = HASH_TABLE_MAX_SIZE_EXP;
-      }
       _ht_rehash(ht, newexp);
       return _ht_set(ht, key, val);
     }
