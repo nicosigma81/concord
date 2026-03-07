@@ -74,10 +74,17 @@ void log_msg(const LogLevel_t lvl, const char *file, const int lineno,
   }
   va_end(ap);
 
-  // TODO: Strip project source directory off of "file" path
+  int last_path_sep = 0;
+  for (int i = 0; i < strlen(file); i++) {
+    if (file[i] == '/') {
+      last_path_sep = i;
+    }
+  }
+  const char *filename = &file[last_path_sep + 1];
+
   if (lvl >= _glogLevel) {
-    fprintf(_glogOut, "%s [%s - %s:%d]: %s", timestamp, prefix, file, lineno,
-            msg);
+    fprintf(_glogOut, "%s [%s - %s:%d]: %s", timestamp, prefix, filename,
+            lineno, msg);
     fprintf(_glogOut, "\n");
   }
 }
