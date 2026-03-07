@@ -16,13 +16,15 @@
 #include "control_code.h"
 #include "glyph.h"
 #include "input_buffer.h"
+
+#include "base.h"
 #include "logging.h"
 #include "util.h"
 
 // TODO: Get some better color processing
-#define WHITE ((float_rgb_t){.r = 1.0f, .g = 1.0f, .b = 1.0f})
-#define BLACK ((float_rgb_t){.r = 0.0f, .g = 0.0f, .b = 0.0f})
-#define BLUE ((float_rgb_t){.r = 0.0f, .g = 0.0f, .b = 1.0f})
+#define WHITE ((RGBd_t){.r = 1.0f, .g = 1.0f, .b = 1.0f})
+#define BLACK ((RGBd_t){.r = 0.0f, .g = 0.0f, .b = 0.0f})
+#define BLUE ((RGBd_t){.r = 0.0f, .g = 0.0f, .b = 1.0f})
 
 // TODO: Replace aborts with better error handling
 inline static int _font_set_size(FT_Face face, const uint32_t font_size,
@@ -291,9 +293,9 @@ static inline int application_read_bytes(struct input_buffer *ibuf,
 }
 
 static inline void application_draw_screen(struct application *app,
-                                           const struct render_group *grp,
-                                           const float_rgb_t bg_color,
-                                           const float_rgb_t text_color,
+                                           const struct render_target *grp,
+                                           const RGBd_t bg_color,
+                                           const RGBd_t text_color,
                                            const double frame_time,
                                            const double ms_elapsed) {
 
@@ -357,10 +359,8 @@ void application_run_main(struct application *app) {
   application_spawn_shell(app);
 
   // Initialize render group
-  struct render_group grp;
-  render_group_init_font(&grp, app->active_font);
-  render_group_init_shaders(&grp);
-  render_group_init_buffers(&grp);
+  struct render_target grp;
+  render_target_init(&grp, app->active_font);
 
   // Enable blending
   glEnable(GL_BLEND);
@@ -411,7 +411,7 @@ void application_run_main(struct application *app) {
     // it not be sufficient to handle resizing events with a callback?
     int width, height;
     glfwGetFramebufferSize(app->window, &width, &height);
-    render_group_set_view(&grp, width, height);
+    render_set_orthographic_view(&grp, width, height);
 
     // Poll for window / input events
     glfwPollEvents();

@@ -4,6 +4,33 @@
 #include <stdlib.h>
 
 typedef struct {
+  double r;
+  double g;
+  double b;
+} RGBd_t;
+
+typedef struct {
+  double r;
+  double g;
+  double b;
+  double a;
+} RGBAd_t;
+
+typedef struct {
+  double x;
+  double y;
+} vec2_t;
+
+typedef struct {
+  double x;
+  double y;
+  double w;
+  double h;
+} rect_t;
+
+/* ----- String Utilities ----- */
+// NOTE: These have never been used for anything...
+typedef struct {
   size_t len;
   char *bytes;
 } string_t;
