@@ -22,13 +22,14 @@
 #include "util.h"
 
 // TODO: Get some better color processing
+// TODO: Replace aborts with better error handling
+
 #define WHITE ((RGBd_t){.r = 1.0f, .g = 1.0f, .b = 1.0f})
 #define BLACK ((RGBd_t){.r = 0.0f, .g = 0.0f, .b = 0.0f})
 #define BLUE ((RGBd_t){.r = 0.0f, .g = 0.0f, .b = 1.0f})
 
-// TODO: Replace aborts with better error handling
-inline static int _font_set_size(FT_Face face, const uint32_t font_size,
-                                 const float xscale, const float yscale) {
+static inline int font_set_size(FT_Face face, const uint32_t font_size,
+                                const float xscale, const float yscale) {
 
   uint32_t nominal_dpi = 72;
   uint32_t font_size_inches = font_size * 72;
@@ -65,7 +66,7 @@ int application_load_font(struct application *app, const char *fname,
     return 0;
   }
 
-  if (_font_set_size(next_font, font_size, app->win_xscale, app->win_yscale) !=
+  if (font_set_size(next_font, font_size, app->win_xscale, app->win_yscale) !=
       0) {
     LOG_ERR("font_set_size");
     return 0;
@@ -110,7 +111,7 @@ static void glfw_char_callback(GLFWwindow *win, unsigned int codepoint) {
   // TODO: Suould we be doing IO during a callback like this, or buffering
   // the output and writing it later (like during a POLLOUT event)?
 
-  // NOTE: Only output ASCII characters for now
+  // FIXME: Only output ASCII characters for now
   if (codepoint >= 256) {
     return;
   }
@@ -190,6 +191,10 @@ void application_init(struct application *app, const struct config *conf) {
 
   input_buf_init(&app->ibuf, nrows, ncols);
 
+  // ------ Initialize glyph cache ------
+  glyph_cache_init();
+  LOG_INFO("Initialized glyph cache.");
+
   // ----- Initialize OpenGL Loader -----
   int gl_version = gladLoadGL(glfwGetProcAddress);
   if (gl_version == 0) {
@@ -199,9 +204,10 @@ void application_init(struct application *app, const struct config *conf) {
   LOG_MESSAGE(LOG_INFO, "Loaded OpenGL %d.%d", GLAD_VERSION_MAJOR(gl_version),
               GLAD_VERSION_MINOR(gl_version));
 
-  // ------ Initialize glyph cache ------
-  glyph_cache_init();
-  LOG_INFO("Initialized glyph cache.");
+  // Enable blending
+  // TODO: When i the best time to enable this?
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
 void application_free(struct application *app) {
@@ -219,46 +225,7 @@ void application_free(struct application *app) {
   FT_Done_FreeType(app->ft_library);
 }
 
-void application_spawn_shell(struct application *app) {
-
-  // Get access to the pty device, fork a child that spawns a shell, and
-  // return as the parent.
-
-  struct termios termios_init;
-  if (tcgetattr(STDIN_FILENO, &termios_init) == -1) {
-    LOG_ERR("Cannot read original terminal settings.");
-    abort();
-  }
-
-  struct winsize sl_winsize = {
-      .ws_row = app->ibuf.nrows,    //
-      .ws_col = app->ibuf.ncols,    //
-      .ws_xpixel = app->win_width,  //
-      .ws_ypixel = app->win_height, //
-  };
-
-  app->sln_len = MAX_SL_NAME_LEN;
-  app->shell_pid = pty_fork(&app->mfd, app->sl_name, app->sln_len,
-                            &termios_init, &sl_winsize);
-  if (app->shell_pid == -1) {
-    LOG_ERR("Cannot spawn shell.");
-    abort();
-  }
-
-  if (app->shell_pid == 0) {
-    // Open a shell
-    const char *shell = "/bin/sh";
-    // LOG_INFO("Child process execing shell...");
-    execlp(shell, shell, (char *)NULL);
-    abort();
-  }
-
-  // NOTE: Only parent returns from this function
-  LOG_INFO("Shell spawned successfully.");
-}
-
-static inline int application_read_bytes(struct input_buffer *ibuf,
-                                         const int fd) {
+static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
 
   // FIXME: This currently assumes that any escape sequences fit in the buffer
   // we allocate here. This may require changing the "handle_control_code"
@@ -292,93 +259,99 @@ static inline int application_read_bytes(struct input_buffer *ibuf,
   return bytes_read;
 }
 
-static inline void application_draw_screen(struct application *app,
-                                           const struct render_target *grp,
-                                           const RGBd_t bg_color,
-                                           const RGBd_t text_color,
-                                           const double frame_time,
-                                           const double ms_elapsed) {
+static inline void poll_pty_input(struct application *app) {
 
-  glUseProgram(grp->shader_program);
+  struct pollfd pollfds[1] = {
+      (struct pollfd){
+          .fd = app->mfd,             //
+          .events = POLLIN | POLLERR, //
+      },
+  };
+  if (poll(pollfds, 1, 0) > 0) {
+    if (pollfds[0].revents & POLLIN) {
+      read_bytes(&app->ibuf, app->mfd);
+    }
 
-  // Initialze glyph textures
-  glActiveTexture(GL_TEXTURE0);
-  glBindVertexArray(grp->VAO);
+    if (pollfds[0].revents & POLLERR) {
+      LOG_ERR("POLLERR on master pty.");
+    }
+  }
+}
 
-  // Render input buffer
+static inline int poll_has_child_exited(struct application *app) {
+  int shell_proc_status;
+  return (app->shell_pid ==
+          waitpid(app->shell_pid, &shell_proc_status, WNOHANG));
+}
+
+static inline void draw_screen(struct application *app,
+                               const struct render_target *render_target,
+                               const RGBd_t bg_color, const RGBd_t text_color) {
   float xpos = 0;
   float ypos = app->win_height;
-  const int delta_x = grp->wd;
-  const int delta_y = grp->ht;
   for (int row = 0; row < app->ibuf.nrows; row++) {
-    ypos -= delta_y;
+    ypos -= render_target->cell_ht;
     int col = 0;
     uint32_t codepoint;
     while (col < app->ibuf.ncols &&
            (codepoint = input_buf_at(&app->ibuf, row, col)) != 0) {
 
-      render_background(grp, xpos, ypos, bg_color);
-      render_glyph(grp, codepoint, xpos, ypos, text_color);
+      render_background(render_target, xpos, ypos, bg_color);
+      render_glyph(render_target, codepoint, xpos, ypos, text_color);
 
-      xpos += delta_x;
+      xpos += render_target->cell_wd;
       col++;
     }
 
     // Draw the cursor
     if (row == app->ibuf.crow && col == app->ibuf.ccol) {
-      if ((int)(1000 * frame_time) % (2 * app->blink_duration) <
+      double current_time = glfwGetTime();
+      if ((int)(1000 * current_time) % (2 * app->blink_duration) <
           app->blink_duration) {
-        render_background(grp, xpos, ypos, WHITE);
+        render_background(render_target, xpos, ypos, WHITE);
       } else {
-        render_background(grp, xpos, ypos, bg_color);
+        render_background(render_target, xpos, ypos, bg_color);
       }
     }
 
     xpos = 0;
   }
+}
 
-  // Render some debuf info
+static inline void draw_debug_info(struct application *app,
+                                   const struct render_target *render_target,
+                                   const double frame_time,
+                                   const double ms_elapsed) {
   char txt[10];
   snprintf(txt, 10, "%.0fmspf", ms_elapsed);
-  float text_x = app->win_width - delta_x * strlen(txt) - delta_y;
-  float text_y = app->win_height - delta_y;
-  render_text(grp, txt, text_x, text_y, BLUE);
+  float text_x = app->win_width - render_target->cell_wd * strlen(txt) -
+                 render_target->cell_ht;
+  float text_y = app->win_height - render_target->cell_ht;
+  render_text(render_target, txt, text_x, text_y, BLUE);
 
   snprintf(txt, 10, "%.0ffps", 1000 / ms_elapsed);
-  text_x = app->win_width - delta_x * strlen(txt) - delta_y;
-  text_y = app->win_height - 2 * delta_y;
-  render_text(grp, txt, text_x, text_y, BLUE);
-
-  glBindVertexArray(0);
-  glBindTexture(GL_TEXTURE_2D, 0);
+  text_x = app->win_width - render_target->cell_wd * strlen(txt) -
+           render_target->cell_ht;
+  text_y = app->win_height - 2 * render_target->cell_ht;
+  render_text(render_target, txt, text_x, text_y, BLUE);
 }
 
 void application_run_main(struct application *app) {
 
-  // Gain access to the pty pair
-  application_spawn_shell(app);
-
-  // Initialize render group
-  struct render_target grp;
-  render_target_init(&grp, app->active_font);
-
-  // Enable blending
-  glEnable(GL_BLEND);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-
-  // ----- Run render loop -----
-  LOG_INFO("Starting main loop.");
+  struct render_target active_font_render_target;
+  render_target_init(&active_font_render_target, app->active_font);
 
   // Set ourselves as the user window pointer in glfw, so that we have access
   // to the application context within callbacks.
   glfwSetWindowUserPointer(app->window, app);
 
   // NOTE: What the default swap interval (how many monitor refreshes glfw
-  // should wait before swapping the buffers) depends on the platform. On linux,
-  // it seems to be 1 by default (i.e. vsync enabled by default).
+  // should wait before swapping the buffers) depends on the platform. On
+  // linux, it seems to be 1 by default (i.e. vsync enabled by default).
   glfwSwapInterval(0);
 
   double prev_frame_time = 0;
+  LOG_INFO("Starting main loop.");
   while (!glfwWindowShouldClose(app->window)) {
 
     // Log framerate
@@ -386,46 +359,35 @@ void application_run_main(struct application *app) {
     double ms_elapsed = 1000 * (frame_time - prev_frame_time);
     prev_frame_time = frame_time;
 
+    // Poll master pseudoterminal device for possibility of IO
     // TODO: Create an integrated event system that can handle both this
     // and the events from glfw.
-
-    // Poll master pseudoterminal device for possibility of IO
-    struct pollfd pollfds[1] = {
-        (struct pollfd){
-            .fd = app->mfd,             //
-            .events = POLLIN | POLLERR, //
-        },
-    };
-    if (poll(pollfds, 1, 0) > 0) {
-      if (pollfds[0].revents & POLLIN) {
-        application_read_bytes(&app->ibuf, app->mfd);
-      }
-
-      if (pollfds[0].revents & POLLERR) {
-        LOG_ERR("POLLERR on master pty.");
-      }
-    }
+    poll_pty_input(app);
 
     // NOTE: This snippet getting the framebuffer size was from the glfw
     // example code. Do we really have to do this every time we loop? Would
     // it not be sufficient to handle resizing events with a callback?
     int width, height;
     glfwGetFramebufferSize(app->window, &width, &height);
-    render_set_orthographic_view(&grp, width, height);
+    render_set_orthographic_view(&active_font_render_target, width, height);
 
     // Poll for window / input events
+    // TODO: Is this in the right order?
     glfwPollEvents();
 
     // Draw the input buffer to the screen
     glViewport(0, 0, width, height);
     glClear(GL_COLOR_BUFFER_BIT);
-    application_draw_screen(app, &grp, BLACK, WHITE, frame_time, ms_elapsed);
+    glUseProgram(active_font_render_target.shader_program);
+
+    draw_screen(app, &active_font_render_target, BLACK, WHITE);
+    draw_debug_info(app, &active_font_render_target, frame_time, ms_elapsed);
+
     glfwSwapBuffers(app->window);
 
-    // Poll system to see if the child process running the shell has exited
-    int shell_proc_status;
-    if (app->shell_pid ==
-        waitpid(app->shell_pid, &shell_proc_status, WNOHANG)) {
+    // Poll system to see if the child process running
+    // the shell has exited
+    if (poll_has_child_exited(app)) {
       // If it has, close the window
       LOG_INFO("Closing GLFW window...");
       glfwSetWindowShouldClose(app->window, GLFW_TRUE);

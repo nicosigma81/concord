@@ -13,10 +13,9 @@ struct render_target {
   uint32_t VAO;
   uint32_t VBO;
   uint32_t shader_program;
-  float wd;
-  float ht;
-  // TODO: Get rid of this
-  uint32_t blank_texture_handle;
+  float cell_wd;
+  float cell_ht;
+  uint32_t bg_texture_handle;
 };
 
 void glyph_cache_init();

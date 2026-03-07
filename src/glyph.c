@@ -228,15 +228,15 @@ inline void render_target_init(struct render_target *target,
   target->face = face;
   const int width = face->size->metrics.max_advance >> 6;
   const int height = face->size->metrics.height >> 6;
-  target->wd = (float)width;
-  target->ht = (float)height;
+  target->cell_wd = (float)width;
+  target->cell_ht = (float)height;
 
   // Generate a blank texture for filling background cells
   size_t tbuf_sz = width * height;
   uint8_t *tbuf = malloc_chk(tbuf_sz);
   memset(tbuf, 255, tbuf_sz);
-  glGenTextures(1, &target->blank_texture_handle);
-  bake_glyph_texture(&target->blank_texture_handle, width, height, tbuf);
+  glGenTextures(1, &target->bg_texture_handle);
+  bake_glyph_texture(&target->bg_texture_handle, width, height, tbuf);
   free(tbuf);
 
   // Load shaders
@@ -295,11 +295,18 @@ static inline void render_texture_quad(const struct render_target *target,
 
   glUniform3f(glGetUniformLocation(target->shader_program, "color"), color.r,
               color.g, color.b);
+
+  glActiveTexture(GL_TEXTURE0);
+  glBindVertexArray(target->VAO);
+
   glBindTexture(GL_TEXTURE_2D, texture_handle);
   glBindBuffer(GL_ARRAY_BUFFER, target->VBO);
   glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(backround_mesh), backround_mesh);
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   glDrawArrays(GL_TRIANGLES, 0, 6);
+
+  glBindVertexArray(0);
+  glBindTexture(GL_TEXTURE_2D, 0);
 }
 
 inline void render_background(const struct render_target *target, const float x,
@@ -308,10 +315,10 @@ inline void render_background(const struct render_target *target, const float x,
                       (rect_t){
                           .x = x,
                           .y = y + (target->face->size->metrics.ascender >> 6),
-                          .w = target->wd,
-                          .h = target->ht,
+                          .w = target->cell_wd,
+                          .h = target->cell_ht,
                       },
-                      target->blank_texture_handle, color);
+                      target->bg_texture_handle, color);
 }
 
 inline uint32_t render_glyph(const struct render_target *target,
