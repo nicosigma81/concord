@@ -4,6 +4,20 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+struct data_buffer {
+  uint32_t read_idx;
+  uint32_t write_idx;
+  size_t size;
+  char *buf;
+};
+
+void data_buffer_init(struct data_buffer *dbuf, const size_t size);
+void data_buffer_free(struct data_buffer *dbuf);
+
+int data_buffer_peek(struct data_buffer *dbuf, int32_t idx, char *ch);
+int data_buffer_get(struct data_buffer *dbuf, char *ch);
+int data_buffer_put(struct data_buffer *dbuf, const char ch);
+
 struct input_buffer {
   int crow;
   int ccol;

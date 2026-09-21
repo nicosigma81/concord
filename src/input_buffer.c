@@ -4,12 +4,54 @@
 #include <unistd.h>
 
 #include "input_buffer.h"
-#include "logging.h"
 #include "util.h"
 
-/* ----- Buffer stuff ----- */
-#define TAB_WIDTH 4
+inline void data_buffer_init(struct data_buffer *dbuf, const size_t size) {
+  dbuf->size = size;
+  dbuf->buf = malloc_chk(dbuf->size);
+  memset(dbuf->buf, 0, dbuf->size);
+  dbuf->read_idx = 0;
+  dbuf->write_idx = 0;
+}
 
+inline void data_buffer_free(struct data_buffer *dbuf) { free(dbuf->buf); }
+
+inline int data_buffer_peek(struct data_buffer *dbuf, int32_t idx, char *ch) {
+  int32_t id = (idx + dbuf->read_idx) % dbuf->size;
+  if (id < 0)
+    id += dbuf->size;
+
+  if (dbuf->write_idx <= id && id < dbuf->read_idx) {
+    return 0;
+  }
+
+  *ch = dbuf->buf[id];
+  return 1;
+}
+
+inline int data_buffer_get(struct data_buffer *dbuf, char *ch) {
+
+  if (dbuf->read_idx == dbuf->write_idx) {
+    return 0;
+  }
+  *ch = dbuf->buf[dbuf->read_idx];
+  dbuf->read_idx = (dbuf->read_idx + 1) % dbuf->size;
+  return 1;
+}
+
+inline int data_buffer_put(struct data_buffer *dbuf, const char ch) {
+
+  // Default behavior is to overwrite previous data
+  if ((dbuf->write_idx + 1) % dbuf->size == dbuf->read_idx) {
+    dbuf->read_idx = (dbuf->read_idx + 1) % dbuf->size;
+  }
+
+  dbuf->buf[dbuf->write_idx] = ch;
+  dbuf->write_idx = (dbuf->write_idx + 1) % dbuf->size;
+  return 1;
+}
+
+/* ----- Buffer stuff ----- */
 static inline void _clear_buf(struct input_buffer *ibuf) {
   memset(ibuf->sbuf, 0, ibuf->sbuf_size);
 }
@@ -46,9 +88,6 @@ inline void input_buffer_push_codepoint(struct input_buffer *ibuf,
                                         uint32_t codepoint) {
   int idx = _get_idx(ibuf, ibuf->crow, ibuf->ccol);
   ibuf->sbuf[idx] = codepoint;
-  LOG_MESSAGE(LOG_DEBUG, "Input buffer: '%c' written at (%d,%d)", codepoint,
-              ibuf->ccol, ibuf->crow);
-
   if (ibuf->ccol < ibuf->ncols - 1) {
     // TODO: Wrap line instead of doing this
     ibuf->ccol++;
@@ -74,13 +113,6 @@ inline void input_buffer_set_cursor_pos(struct input_buffer *ibuf, int row,
 inline void input_buffer_move_cursor_back(struct input_buffer *ibuf) {
   if (ibuf->ccol > 0) {
     ibuf->ccol--;
-  }
-}
-
-inline void input_buffer_next_tab(struct input_buffer *ibuf) {
-  int next_stop = (ibuf->ccol / TAB_WIDTH) * TAB_WIDTH;
-  if (next_stop < ibuf->ncols) {
-    ibuf->ccol = next_stop;
   }
 }
 

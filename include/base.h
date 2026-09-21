@@ -3,6 +3,11 @@
 
 #include <stdlib.h>
 
+/* ----- Color ----- */
+#define WHITE ((RGBd_t){.r = 1.0f, .g = 1.0f, .b = 1.0f})
+#define BLACK ((RGBd_t){.r = 0.0f, .g = 0.0f, .b = 0.0f})
+#define BLUE ((RGBd_t){.r = 0.0f, .g = 0.0f, .b = 1.0f})
+
 typedef struct {
   double r;
   double g;
@@ -16,6 +21,7 @@ typedef struct {
   double a;
 } RGBAd_t;
 
+/* ----- Geometry ----- */
 typedef struct {
   double x;
   double y;

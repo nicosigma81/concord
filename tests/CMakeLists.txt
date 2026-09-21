@@ -13,3 +13,5 @@ function(AddTest op)
 endfunction()
 
 AddTest(test_hash_table)
+AddTest(test_data_buffer)
+
