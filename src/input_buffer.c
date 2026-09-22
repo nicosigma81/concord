@@ -21,7 +21,7 @@ inline void input_buf_init(struct input_buffer *ibuf, const int nrows,
   // FIXME: Make num_lines adjustable (this is the scrollback buffer size)
   ibuf->num_lines = nrows;
   ibuf->top_line = 0;
-  ibuf->current_line = 0;
+  ibuf->last_line = 0;
 
   size_t lbuf_size = ibuf->num_lines * sizeof(uint32_t);
   ibuf->line_lens = malloc_chk(lbuf_size);
@@ -44,12 +44,12 @@ inline void input_buf_free(struct input_buffer *ibuf) {
 
 inline uint32_t input_buf_at(struct input_buffer *ibuf, int row, int col) {
 
-  int line_idx = (ibuf->top_line + row) % ibuf->num_lines;
+  uint32_t line_idx = (ibuf->top_line + row) % ibuf->num_lines;
   if (col >= ibuf->line_lens[line_idx]) {
     return 0;
   }
 
-  int buf_idx = (ibuf->lines[line_idx] + col) % ibuf->sbuf_size;
+  uint32_t buf_idx = (ibuf->lines[line_idx] + col) % ibuf->sbuf_size;
   if (buf_idx >= ibuf->write_pos) {
     return 0;
   }
@@ -60,11 +60,17 @@ inline uint32_t input_buf_at(struct input_buffer *ibuf, int row, int col) {
 inline void input_buffer_push_codepoint(struct input_buffer *ibuf,
                                         uint32_t codepoint) {
 
+  uint32_t line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
+  ibuf->write_pos = (ibuf->lines[line_idx] + ibuf->ccol) % ibuf->sbuf_size;
+
   ibuf->sbuf[ibuf->write_pos] = codepoint;
   ibuf->write_pos = (ibuf->write_pos + 1) % ibuf->sbuf_size;
-  ++ibuf->line_lens[ibuf->current_line];
 
-  ibuf->ccol = ibuf->line_lens[ibuf->current_line];
+  if (ibuf->ccol >= ibuf->line_lens[line_idx]) {
+    ++ibuf->line_lens[line_idx];
+  }
+
+  ++ibuf->ccol;
   if (ibuf->ccol >= ibuf->ncols) {
     ibuf->ccol = ibuf->ncols - 1;
   }
@@ -102,29 +108,14 @@ inline void input_buffer_next_tab(struct input_buffer *ibuf) {
   }
 }
 
-inline void input_buffer_backspace(struct input_buffer *ibuf) {
-
-  // TODO: Should this be handled by renderer?
-  if (ibuf->line_lens[ibuf->current_line] == 0) {
-    return;
-  }
-
-  ibuf->write_pos = (ibuf->write_pos - 1) % ibuf->sbuf_size;
-
-  --ibuf->line_lens[ibuf->current_line];
-  if (ibuf->ccol > 0) {
-    --ibuf->ccol;
-  }
-}
-
 inline void input_buffer_return_carridge(struct input_buffer *ibuf) {
   ibuf->ccol = 0;
 }
 
 inline void input_buffer_linefeed(struct input_buffer *ibuf) {
 
-  ibuf->current_line = (ibuf->current_line + 1) % ibuf->num_lines;
-  if ((ibuf->top_line + ibuf->nrows) % ibuf->num_lines == ibuf->current_line) {
+  ibuf->last_line = (ibuf->last_line + 1) % ibuf->num_lines;
+  if ((ibuf->top_line + ibuf->nrows) % ibuf->num_lines == ibuf->last_line) {
     ibuf->top_line = (ibuf->top_line + 1) % ibuf->num_lines;
   }
 
@@ -133,8 +124,8 @@ inline void input_buffer_linefeed(struct input_buffer *ibuf) {
     ibuf->crow = ibuf->nrows - 1;
   }
 
-  ibuf->lines[ibuf->current_line] = ibuf->write_pos % ibuf->sbuf_size;
-  ibuf->line_lens[ibuf->current_line] = 0;
+  ibuf->lines[ibuf->last_line] = ibuf->write_pos % ibuf->sbuf_size;
+  ibuf->line_lens[ibuf->last_line] = 0;
 }
 
 inline void input_buffer_form_feed(struct input_buffer *ibuf) {

@@ -494,7 +494,7 @@ inline int handle_control_code(struct input_buffer *ibuf, const char *buf,
   case C0_CONTROL_BEL:
     LOG_ERR("Bell not implemented.");
   case C0_CONTROL_BS:
-    input_buffer_backspace(ibuf);
+    input_buffer_move_cursor_back(ibuf);
     break;
   case C0_CONTROL_HT:
     input_buffer_next_tab(ibuf);
