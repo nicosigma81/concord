@@ -373,7 +373,7 @@ void control_sequence_perform_function(struct input_buffer *ibuf,
     }
     if (cs->params[0] == 2) {
       // Erase entire screen
-      input_buffer_clear(ibuf);
+      input_buffer_clear_screen(ibuf);
       break;
     }
     if (cs->params[0] == 3) {
@@ -494,7 +494,7 @@ inline int handle_control_code(struct input_buffer *ibuf, const char *buf,
   case C0_CONTROL_BEL:
     LOG_ERR("Bell not implemented.");
   case C0_CONTROL_BS:
-    input_buffer_move_cursor_back(ibuf);
+    input_buffer_backspace(ibuf);
     break;
   case C0_CONTROL_HT:
     input_buffer_next_tab(ibuf);

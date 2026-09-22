@@ -10,8 +10,15 @@ struct input_buffer {
 
   int nrows;
   int ncols;
-  int top_row;
 
+  int num_lines;
+  int top_line;
+  int current_line;
+
+  uint32_t *line_lens;
+  uint32_t *lines;
+
+  uint32_t write_pos;
   size_t sbuf_size;
   uint32_t *sbuf;
 };
@@ -31,12 +38,13 @@ void input_buffer_set_cursor_pos(struct input_buffer *ibuf, int row, int col);
 void input_buffer_move_cursor_back(struct input_buffer *ibuf);
 void input_buffer_next_tab(struct input_buffer *ibuf);
 
+void input_buffer_backspace(struct input_buffer *ibuf);
 void input_buffer_return_carridge(struct input_buffer *ibuf);
 void input_buffer_linefeed(struct input_buffer *ibuf);
 void input_buffer_form_feed(struct input_buffer *ibuf);
 
 // Erasing
-void input_buffer_clear(struct input_buffer *ibuf);
+void input_buffer_clear_screen(struct input_buffer *ibuf);
 void input_buffer_erase_to_end(struct input_buffer *ibuf);
 void input_buffer_erase_to_beginning(struct input_buffer *ibuf);
 void input_buffer_erase_to_end_of_line(struct input_buffer *ibuf);

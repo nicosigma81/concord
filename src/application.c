@@ -242,17 +242,19 @@ static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
 
   int i = 0;
   while (i < bytes_read) {
+    // TODO: Defer handling of these control chars until rendering
     if (iscntrl(buf[i])) {
       LOG_MESSAGE(LOG_DEBUG, "Read control character ^%c.",
                   C0_CARET_NOTATION(buf[i]));
       i += handle_control_code(ibuf, &buf[i], bytes_read - i);
     } else if (isprint(buf[i])) {
       LOG_MESSAGE(LOG_DEBUG, "Read character %c.", buf[i]);
+
       // FIXME: This is only capable of recieving ASCII characters as input
       // Need to be able to decode unicode in order to fix this
       uint32_t codepoint = buf[i];
       input_buffer_push_codepoint(ibuf, codepoint);
-      i++;
+      ++i;
     }
   }
 
@@ -295,6 +297,9 @@ static inline void draw_screen(struct application *app,
     uint32_t codepoint;
     while (col < app->ibuf.ncols &&
            (codepoint = input_buf_at(&app->ibuf, row, col)) != 0) {
+
+      if (codepoint == 0)
+        continue;
 
       render_background(render_target, xpos, ypos, bg_color);
       render_glyph(render_target, codepoint, xpos, ypos, text_color);
