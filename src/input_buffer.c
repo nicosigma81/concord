@@ -8,7 +8,7 @@
 #include "util.h"
 
 inline void InputBufferInit(struct input_buffer *ibuf, const int nrows,
-                            const int ncols) {
+                            const int ncols, memory_arena_t *mem) {
   ibuf->ncols = ncols;
   ibuf->nrows = nrows;
 
@@ -21,22 +21,24 @@ inline void InputBufferInit(struct input_buffer *ibuf, const int nrows,
   ibuf->last_line = 0;
 
   size_t lbuf_size = ibuf->num_lines * sizeof(uint32_t);
-  ibuf->line_lens = MallocChecked(lbuf_size);
-  ibuf->lines = MallocChecked(lbuf_size);
+  ibuf->line_lens = MemoryArenaPush(mem, lbuf_size);
+  ibuf->lines = MemoryArenaPush(mem, lbuf_size);
 
   memset(ibuf->line_lens, 0, lbuf_size);
   memset(ibuf->lines, 0, lbuf_size);
 
   ibuf->write_pos = 0;
   ibuf->sbuf_size = 2 * nrows * (ncols + 1) * sizeof(uint32_t);
-  ibuf->sbuf = MallocChecked(ibuf->sbuf_size);
+  ibuf->sbuf = MemoryArenaPush(mem, ibuf->sbuf_size);
   memset(ibuf->sbuf, 0, ibuf->sbuf_size);
 }
 
-inline void InputBufferFree(struct input_buffer *ibuf) {
-  free(ibuf->line_lens);
-  free(ibuf->lines);
-  free(ibuf->sbuf);
+inline void InputBufferFree(struct input_buffer *ibuf, memory_arena_t *mem) {
+
+  size_t lbuf_size = ibuf->num_lines * sizeof(uint32_t);
+  MemoryArenaPop(mem, ibuf->sbuf_size);
+  MemoryArenaPop(mem, lbuf_size);
+  MemoryArenaPop(mem, lbuf_size);
 }
 
 inline uint32_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col) {

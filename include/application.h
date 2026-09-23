@@ -7,11 +7,13 @@
 #include <GLFW/glfw3.h>
 
 #include "input_buffer.h"
+#include "util.h"
 
 #define MAX_FONT_NUMBER 64
 #define MAX_SL_NAME_LEN 200
 
 struct application {
+
   int win_width;
   int win_height;
   float win_xscale;
@@ -32,6 +34,8 @@ struct application {
 
   pid_t child_pid;
   const char *prog;
+
+  memory_arena_t mem;
 };
 
 struct config {

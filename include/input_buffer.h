@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 
+#include "util.h"
+
 struct input_buffer {
   int crow;
   int ccol;
@@ -24,9 +26,10 @@ struct input_buffer {
 };
 
 /* ----- Initialization / Teardown ----- */
+// TODO: Make the input buffer a memory mapped circular buffer
 void InputBufferInit(struct input_buffer *ibuf, const int ncols,
-                     const int nrows);
-void InputBufferFree(struct input_buffer *ibuf);
+                     const int nrows, memory_arena_t *mem);
+void InputBufferFree(struct input_buffer *ibuf, memory_arena_t *mem);
 
 /* ----- I/O ----- */
 void InputBufferPushCodepoint(struct input_buffer *ibuf, uint32_t codepoint);

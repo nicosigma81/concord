@@ -20,6 +20,8 @@
 #include "logging.h"
 #include "util.h"
 
+#define APPLICATION_MEMORY 1048576
+
 // TODO: Get some better color processing
 // TODO: Replace aborts with better error handling
 
@@ -119,6 +121,10 @@ void ApplicationInit(struct application *app, const struct config *conf) {
   LogSetOutput(stderr);
   LOG_INFO("Logging initialized.");
 
+  // ----- Initialize Memory -----
+  MemoryArenaInit(&app->mem, APPLICATION_MEMORY);
+  LOG_INFO("Main memory arena initialized.");
+
   // ----- Load config -----
   app->blink_duration = conf->cursor_blink_duration;
   app->win_width = conf->horizontal_resolution;
@@ -181,10 +187,10 @@ void ApplicationInit(struct application *app, const struct config *conf) {
   int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
   LOG_MESSAGE(LOG_INFO, "Terminal window has %d rows, %d cols.", nrows, ncols);
 
-  InputBufferInit(&app->ibuf, nrows, ncols);
+  InputBufferInit(&app->ibuf, nrows, ncols, &app->mem);
 
   // ------ Initialize glyph cache ------
-  GlyphCacheInit(1024);
+  GlyphCacheInit(1024, &app->mem);
   LOG_INFO("Initialized glyph cache.");
 
   // ----- Initialize OpenGL Loader -----
@@ -205,8 +211,7 @@ void ApplicationInit(struct application *app, const struct config *conf) {
 void ApplicationFree(struct application *app) {
 
   LOG_INFO("Cleaning up...");
-  GlyphCacheFree();
-  InputBufferFree(&app->ibuf);
+  MemoryArenaFree(&app->mem);
 
   glfwDestroyWindow(app->window);
   glfwTerminate();
@@ -217,7 +222,8 @@ void ApplicationFree(struct application *app) {
   FT_Done_FreeType(app->ft_library);
 }
 
-static inline int ReadBytes(struct input_buffer *ibuf, const int fd) {
+static inline int ReadBytes(struct input_buffer *ibuf, const int fd,
+                            memory_arena_t *mem) {
 
   // NOTE: This currently assumes that any escape sequences fit in the buffer
   // we allocate here. This may require changing the "handle_control_code"
@@ -225,12 +231,12 @@ static inline int ReadBytes(struct input_buffer *ibuf, const int fd) {
   // to).
 
   size_t bufsz = 1024;
-  char *buf = MallocChecked(bufsz);
+  char *buf = MemoryArenaPush(mem, bufsz);
 
   ssize_t bytes_read = read(fd, buf, bufsz);
   if (bytes_read <= 0) {
     LOG_ERR("Failed to read input.");
-    free(buf);
+    MemoryArenaPop(mem, bufsz);
     return -1;
   }
 
@@ -240,7 +246,7 @@ static inline int ReadBytes(struct input_buffer *ibuf, const int fd) {
     if (iscntrl(buf[i])) {
 
       struct control_code cc = {};
-      int offset = ParseControlCode(&cc, &buf[i], bytes_read - i);
+      int offset = ParseControlCode(&cc, &buf[i], bytes_read - i, mem);
       if (offset <= 0) {
         continue;
       }
@@ -250,6 +256,8 @@ static inline int ReadBytes(struct input_buffer *ibuf, const int fd) {
 
       HandleControlCode(ibuf, &cc);
       i += offset;
+
+      ControlCodeFree(&cc, mem);
 
     } else {
       LOG_MESSAGE(LOG_DEBUG, "Read character %c.", buf[i]);
@@ -266,7 +274,7 @@ static inline int ReadBytes(struct input_buffer *ibuf, const int fd) {
     }
   }
 
-  free(buf);
+  MemoryArenaPop(mem, bufsz);
   return bytes_read;
 }
 
@@ -280,7 +288,7 @@ static inline void PollPtyInput(struct application *app) {
   };
   if (poll(pollfds, 1, 0) > 0) {
     if (pollfds[0].revents & POLLIN) {
-      ReadBytes(&app->ibuf, app->mfd);
+      ReadBytes(&app->ibuf, app->mfd, &app->mem);
     }
 
     if (pollfds[0].revents & POLLERR) {
@@ -296,7 +304,8 @@ static inline int PollHasChildExited(struct application *app) {
 
 static inline void DrawScreen(struct application *app,
                               const struct render_target *render_target,
-                              const RGBd_t bg_color, const RGBd_t text_color) {
+                              const color_rgb_t bg_color,
+                              const color_rgb_t text_color) {
 
   float xpos = 0;
   float ypos = app->win_height;
@@ -322,7 +331,7 @@ static inline void DrawScreen(struct application *app,
       double current_time = glfwGetTime();
       if ((int)(1000 * current_time) % (2 * app->blink_duration) <
           app->blink_duration) {
-        RenderBackground(render_target, xpos, ypos, WHITE);
+        RenderBackground(render_target, xpos, ypos, COLOR_RGB_WHITE);
       } else {
         RenderBackground(render_target, xpos, ypos, bg_color);
       }
@@ -343,25 +352,25 @@ static inline void DrawDebugInfo(struct application *app,
   float text_x = app->win_width - render_target->cell_wd * strlen(txt) -
                  render_target->cell_ht;
   float text_y = app->win_height - render_target->cell_ht;
-  RenderText(render_target, txt, text_x, text_y, BLUE);
+  RenderText(render_target, txt, text_x, text_y, COLOR_RGB_BLUE);
 
   snprintf(txt, 12, "%.0f fps", 1000 / ms_elapsed);
   text_x = app->win_width - render_target->cell_wd * strlen(txt) -
            render_target->cell_ht;
   text_y = app->win_height - 2 * render_target->cell_ht;
-  RenderText(render_target, txt, text_x, text_y, BLUE);
+  RenderText(render_target, txt, text_x, text_y, COLOR_RGB_BLUE);
 
   snprintf(txt, 12, "%3.1f%% hits", 100 * GlyphCacheGetHitRatio());
   text_x = app->win_width - render_target->cell_wd * strlen(txt) -
            render_target->cell_ht;
   text_y = app->win_height - 3 * render_target->cell_ht;
-  RenderText(render_target, txt, text_x, text_y, BLUE);
+  RenderText(render_target, txt, text_x, text_y, COLOR_RGB_BLUE);
 }
 
 void ApplicationRunMain(struct application *app) {
 
   struct render_target active_font_render_target;
-  RenderTargetInit(&active_font_render_target, app->active_font);
+  RenderTargetInit(&active_font_render_target, app->active_font, &app->mem);
 
   // Set ourselves as the user window pointer in glfw, so that we have access
   // to the application context within callbacks.
@@ -406,7 +415,8 @@ void ApplicationRunMain(struct application *app) {
     glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(active_font_render_target.shader_program);
 
-    DrawScreen(app, &active_font_render_target, BLACK, WHITE);
+    DrawScreen(app, &active_font_render_target, COLOR_RGB_BLACK,
+               COLOR_RGB_WHITE);
     DrawDebugInfo(app, &active_font_render_target, frame_time, ms_elapsed);
 
     glfwPollEvents();

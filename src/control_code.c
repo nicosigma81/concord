@@ -5,6 +5,7 @@
 #include "control_code.h"
 #include "input_buffer.h"
 #include "logging.h"
+#include "util.h"
 
 // TODO: Check validity of / remove these hard-coded limits later
 #define MAX_PARAM_NUM 200
@@ -13,29 +14,30 @@
 #define GET_BYTE_COLUMN(_byte) ((0xff & _byte) >> 4)
 #define C1_CODE_FROM_ESC_FINAL_BYTE(_fbyte) (0xc0 ^ _fbyte)
 
-inline void ControlCodeFree(struct control_code *cc) {
+inline void ControlCodeFree(struct control_code *cc, memory_arena_t *mem) {
   if (cc->esc.type == ESC_C1_CONTROL && cc->esc.fe_type == C1_CONTROL_CSI) {
-    ControlSequenceFree(&cc->cs);
+    ControlSequenceFree(mem);
   }
 }
 
-inline void ControlSequenceInit(struct control_sequence *cs) {
-  cs->params = malloc(MAX_PARAM_NUM * sizeof(double));
+inline void ControlSequenceInit(struct control_sequence *cs,
+                                memory_arena_t *mem) {
+  cs->params = MemoryArenaPush(mem, MAX_PARAM_NUM * sizeof(double));
   if (cs->params == NULL) {
     LOG_ERR("Cannot allocate space for control sequence params.");
     abort();
   }
 
-  cs->pparams = malloc(MAX_PARAM_NUM);
+  cs->pparams = MemoryArenaPush(mem, MAX_PARAM_NUM);
   if (cs->pparams == NULL) {
     LOG_ERR("Cannot allocate space for control sequence params.");
     abort();
   }
 }
 
-inline void ControlSequenceFree(struct control_sequence *cs) {
-  free(cs->params);
-  free(cs->pparams);
+inline void ControlSequenceFree(memory_arena_t *mem) {
+  MemoryArenaPop(mem, MAX_PARAM_NUM);
+  MemoryArenaPop(mem, MAX_PARAM_NUM * sizeof(double));
 }
 
 inline int ParseEscapeSequence(struct escape_sequence *seq, const char *buf,
@@ -144,7 +146,7 @@ int ParseControlSequence(struct control_sequence *cs, const char *buf,
 }
 
 int ParseControlCode(struct control_code *cc, const char *buf,
-                     const size_t bufsize) {
+                     const size_t bufsize, memory_arena_t *mem) {
 
   int idx = 0;
   cc->c0_code = buf[idx++];
@@ -165,7 +167,7 @@ int ParseControlCode(struct control_code *cc, const char *buf,
 
     if (cc->esc.type == ESC_C1_CONTROL && cc->esc.fe_type == C1_CONTROL_CSI) {
 
-      ControlSequenceInit(&cc->cs);
+      ControlSequenceInit(&cc->cs, mem);
       seq_len = ParseControlSequence(&cc->cs, &buf[idx], bufsize - idx);
       if (seq_len == -1) {
         LOG_ERR("Invalid control sequence.");

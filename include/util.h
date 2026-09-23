@@ -5,22 +5,15 @@
 #include <stdlib.h>
 
 /* ----- Color ----- */
-#define WHITE ((RGBd_t){.r = 1.0f, .g = 1.0f, .b = 1.0f})
-#define BLACK ((RGBd_t){.r = 0.0f, .g = 0.0f, .b = 0.0f})
-#define BLUE ((RGBd_t){.r = 0.0f, .g = 0.0f, .b = 1.0f})
+#define COLOR_RGB_WHITE ((color_rgb_t){.r = 1.0f, .g = 1.0f, .b = 1.0f})
+#define COLOR_RGB_BLACK ((color_rgb_t){.r = 0.0f, .g = 0.0f, .b = 0.0f})
+#define COLOR_RGB_BLUE ((color_rgb_t){.r = 0.0f, .g = 0.0f, .b = 1.0f})
 
 typedef struct {
   double r;
   double g;
   double b;
-} RGBd_t;
-
-typedef struct {
-  double r;
-  double g;
-  double b;
-  double a;
-} RGBAd_t;
+} color_rgb_t;
 
 /* ----- Geometry ----- */
 typedef struct {
@@ -37,6 +30,20 @@ typedef struct {
 
 /* ----- Memory ----- */
 void *MallocChecked(size_t n);
+
+typedef struct {
+
+  void *base;
+  void *top;
+  size_t capacity;
+
+} memory_arena_t;
+
+void MemoryArenaInit(memory_arena_t *arena, size_t cap);
+void MemoryArenaFree(memory_arena_t *arena);
+
+void *MemoryArenaPush(memory_arena_t *arena, size_t bytes);
+void MemoryArenaPop(memory_arena_t *arena, size_t bytes);
 
 /* ----- Misc ----- */
 void PrintEscaped(const char *buf, const int len);

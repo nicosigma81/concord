@@ -148,9 +148,9 @@ struct control_code {
   struct control_sequence cs;
 };
 
-void ControlSequenceInit(struct control_sequence *cs);
-void ControlSequenceFree(struct control_sequence *cs);
-void ControlCodeFree(struct control_code *cc);
+void ControlSequenceInit(struct control_sequence *cs, memory_arena_t *mem);
+void ControlSequenceFree(memory_arena_t *mem);
+void ControlCodeFree(struct control_code *cc, memory_arena_t *mem);
 
 int ParseEscapeSequence(struct escape_sequence *seq, const char *buf,
                         const size_t bufsize);
@@ -159,7 +159,7 @@ int ParseControlSequence(struct control_sequence *cs, const char *buf,
                          const size_t bufsize);
 
 int ParseControlCode(struct control_code *cc, const char *buf,
-                     const size_t bufsize);
+                     const size_t bufsize, memory_arena_t *mem);
 
 void HandleControlSequence(struct input_buffer *ibuf,
                            const struct control_sequence *cs);

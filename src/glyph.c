@@ -55,7 +55,7 @@ struct glyph_cache {
 
 } g_glyph_cache = {};
 
-inline void GlyphCacheInit(uint32_t capacity) {
+inline void GlyphCacheInit(uint32_t capacity, memory_arena_t *mem) {
 
   g_glyph_cache.capacity = capacity;
 
@@ -72,21 +72,23 @@ inline void GlyphCacheInit(uint32_t capacity) {
 
   size_t table_bytes =
       g_glyph_cache.table_size * sizeof(struct glyph_cache_entry *);
-  g_glyph_cache.table = MallocChecked(table_bytes);
+  g_glyph_cache.table = MemoryArenaPush(mem, table_bytes);
   memset(g_glyph_cache.table, 0, table_bytes);
 
   g_glyph_cache.num_entries = 0;
   g_glyph_cache.list =
-      MallocChecked(capacity * sizeof(struct glyph_cache_entry));
+      MemoryArenaPush(mem, capacity * sizeof(struct glyph_cache_entry));
 
   g_glyph_cache.nil = (struct glyph_cache_entry){};
   g_glyph_cache.nil.next = &g_glyph_cache.nil;
   g_glyph_cache.nil.prev = &g_glyph_cache.nil;
 }
 
-inline void GlyphCacheFree() {
-  free(g_glyph_cache.table);
-  free(g_glyph_cache.list);
+inline void GlyphCacheFree(memory_arena_t *mem) {
+  MemoryArenaPop(mem,
+                 g_glyph_cache.capacity * sizeof(struct glyph_cache_entry));
+  MemoryArenaPop(mem,
+                 g_glyph_cache.table_size * sizeof(struct glyph_cache_entry *));
 }
 
 inline double GlyphCacheGetHitRatio() {
@@ -412,7 +414,8 @@ static int LoadShaderFromFile(uint32_t *shader_program_id,
   return 1;
 }
 
-inline void RenderTargetInit(struct render_target *target, const FT_Face face) {
+inline void RenderTargetInit(struct render_target *target, const FT_Face face,
+                             memory_arena_t *mem) {
 
   target->face = face;
   const int width = face->size->metrics.max_advance >> 6;
@@ -422,11 +425,11 @@ inline void RenderTargetInit(struct render_target *target, const FT_Face face) {
 
   // Generate a blank texture for filling background cells
   size_t tbuf_sz = width * height;
-  uint8_t *tbuf = MallocChecked(tbuf_sz);
+  uint8_t *tbuf = MemoryArenaPush(mem, tbuf_sz);
   memset(tbuf, 255, tbuf_sz);
   glGenTextures(1, &target->bg_texture_handle);
   BakeGlyphTexture(target->bg_texture_handle, width, height, tbuf);
-  free(tbuf);
+  MemoryArenaPop(mem, tbuf_sz);
 
   // Load shaders
   if (!LoadShaderFromFile(&target->shader_program, "shaders/vertex.glsl",
@@ -470,7 +473,7 @@ inline void RenderSetOrthographicView(struct render_target *target,
 static inline void RenderTextureQuad(const struct render_target *target,
                                      const rect_t rect,
                                      const uint32_t texture_handle,
-                                     const RGBd_t color) {
+                                     const color_rgb_t color) {
   // Create two triangles to render a rectangle bounding the bitmap
   float xp = rect.x;
   float yp = rect.y - rect.h;
@@ -497,7 +500,7 @@ static inline void RenderTextureQuad(const struct render_target *target,
 }
 
 inline void RenderBackground(const struct render_target *target, const float x,
-                             const float y, const RGBd_t color) {
+                             const float y, const color_rgb_t color) {
   RenderTextureQuad(target,
                     (rect_t){
                         .x = x,
@@ -510,7 +513,7 @@ inline void RenderBackground(const struct render_target *target, const float x,
 
 inline uint32_t RenderGlyph(const struct render_target *target,
                             const uint32_t codept, const float x, const float y,
-                            const RGBd_t color) {
+                            const color_rgb_t color) {
 
   struct glyph gp;
   FetchGlyph(&gp, target->face, codept);
@@ -526,7 +529,7 @@ inline uint32_t RenderGlyph(const struct render_target *target,
 }
 
 inline void RenderText(const struct render_target *grp, const char *text,
-                       float x, const float y, const RGBd_t color) {
+                       float x, const float y, const color_rgb_t color) {
   int len = strlen(text);
   for (int i = 0; i < len; i++) {
     uint32_t advance = RenderGlyph(grp, text[i], x, y, color);
