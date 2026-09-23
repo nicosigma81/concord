@@ -36,9 +36,9 @@ typedef struct {
 } rect_t;
 
 /* ----- Memory ----- */
-void *malloc_chk(size_t n);
+void *MallocChecked(size_t n);
 
 /* ----- Misc ----- */
-void print_escaped(const char *buf, const int len);
+void PrintEscaped(const char *buf, const int len);
 
 #endif

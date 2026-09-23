@@ -148,22 +148,22 @@ struct control_code {
   struct control_sequence cs;
 };
 
-void control_sequence_init(struct control_sequence *cs);
-void control_sequence_free(struct control_sequence *cs);
-void control_code_free(struct control_code *cc);
+void ControlSequenceInit(struct control_sequence *cs);
+void ControlSequenceFree(struct control_sequence *cs);
+void ControlCodeFree(struct control_code *cc);
 
-int parse_escape_sequence(struct escape_sequence *seq, const char *buf,
-                          const size_t bufsize);
+int ParseEscapeSequence(struct escape_sequence *seq, const char *buf,
+                        const size_t bufsize);
 
-int parse_control_sequence(struct control_sequence *cs, const char *buf,
-                           const size_t bufsize);
+int ParseControlSequence(struct control_sequence *cs, const char *buf,
+                         const size_t bufsize);
 
-int parse_control_code(struct control_code *cc, const char *buf,
-                       const size_t bufsize);
+int ParseControlCode(struct control_code *cc, const char *buf,
+                     const size_t bufsize);
 
-void handle_control_sequence(struct input_buffer *ibuf,
-                             const struct control_sequence *cs);
+void HandleControlSequence(struct input_buffer *ibuf,
+                           const struct control_sequence *cs);
 
-void handle_control_code(struct input_buffer *ibuf, struct control_code *cc);
+void HandleControlCode(struct input_buffer *ibuf, struct control_code *cc);
 
 #endif

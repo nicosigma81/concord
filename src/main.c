@@ -17,7 +17,7 @@
  * Programming Interface" Ch. 64.
  */
 
-int master_pty_open(char *sl_name, size_t sn_size) {
+int MasterPtyOpen(char *sl_name, size_t sn_size) {
 
   int mfd = posix_openpt(O_RDWR | O_NOCTTY);
   if (mfd == -1) {
@@ -61,8 +61,8 @@ int master_pty_open(char *sl_name, size_t sn_size) {
   return mfd;
 }
 
-int set_term_attrs(const int sfd, const struct termios *sl_termios,
-                   const struct winsize *sl_winsize) {
+int SetTermAttrs(const int sfd, const struct termios *sl_termios,
+                 const struct winsize *sl_winsize) {
   if (sl_termios != NULL) {
     if (tcsetattr(sfd, TCSANOW, sl_termios) == -1) {
       LOG_ERR("pty_fork: Cannot set slave terminal attributes.");
@@ -80,13 +80,13 @@ int set_term_attrs(const int sfd, const struct termios *sl_termios,
   return 0;
 }
 
-pid_t pty_fork(int *ms_fd, char *sl_name, size_t sn_size,
-               const struct termios *sl_termios,
-               const struct winsize *sl_winsize) {
+pid_t PtyFork(int *ms_fd, char *sl_name, size_t sn_size,
+              const struct termios *sl_termios,
+              const struct winsize *sl_winsize) {
 
   size_t slname_max = 128;
   char slname[slname_max];
-  int mfd = master_pty_open(slname, slname_max);
+  int mfd = MasterPtyOpen(slname, slname_max);
   if (mfd == -1) {
     return -1;
   }
@@ -134,7 +134,7 @@ pid_t pty_fork(int *ms_fd, char *sl_name, size_t sn_size,
   }
 
   // Set terminal and window size attributes
-  if (set_term_attrs(sfd, sl_termios, sl_winsize) == -1) {
+  if (SetTermAttrs(sfd, sl_termios, sl_winsize) == -1) {
     exit(EXIT_FAILURE);
   }
 
@@ -159,7 +159,7 @@ pid_t pty_fork(int *ms_fd, char *sl_name, size_t sn_size,
   return child_id;
 }
 
-void spawn_subproc(struct application *app) {
+void SpawnSubproc(struct application *app) {
 
   // Get access to the pty device, fork a child that spawns a shell, and
   // return as the parent.
@@ -178,8 +178,8 @@ void spawn_subproc(struct application *app) {
   };
 
   app->sln_len = MAX_SL_NAME_LEN;
-  app->child_pid = pty_fork(&app->mfd, app->sl_name, app->sln_len,
-                            &termios_init, &sl_winsize);
+  app->child_pid = PtyFork(&app->mfd, app->sl_name, app->sln_len, &termios_init,
+                           &sl_winsize);
   if (app->child_pid == -1) {
     LOG_ERR("Cannot spawn shell.");
     abort();
@@ -196,7 +196,7 @@ void spawn_subproc(struct application *app) {
 }
 
 static int conf_font_no = 0;
-static inline void config_add_font(struct config *conf, int size, char *path) {
+static inline void ConfigAddFont(struct config *conf, int size, char *path) {
   conf->font_sizes[conf_font_no] = size;
   conf->font_paths[conf_font_no] = path;
   conf->font_sizes[conf_font_no + 1] = 0;
@@ -214,23 +214,23 @@ int main(const int argc, const char *argv[]) {
       .cursor_blink_duration = 750,
       .program_path = "/bin/sh",
   };
-  config_add_font(&conf, 20, "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf");
-  config_add_font(&conf, 20, "/usr/share/fonts/TTF/Roboto-Regular.ttf");
+  ConfigAddFont(&conf, 20, "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf");
+  ConfigAddFont(&conf, 20, "/usr/share/fonts/TTF/Roboto-Regular.ttf");
 
   struct application app;
-  application_init(&app, &conf);
+  ApplicationInit(&app, &conf);
 
   // Gain access to the pty pair
-  spawn_subproc(&app);
+  SpawnSubproc(&app);
 
   // Set non-blocking IO on master device
   int flags = fcntl(app.mfd, F_GETFL);
   fcntl(app.mfd, F_SETFL, flags | O_NONBLOCK);
 
   // Run main loop
-  application_run_main(&app);
+  ApplicationRunMain(&app);
 
-  application_free(&app);
+  ApplicationFree(&app);
 
   exit(EXIT_SUCCESS);
 }

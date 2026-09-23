@@ -43,12 +43,12 @@ struct config {
   const char *program_path;
 };
 
-void application_init(struct application *app, const struct config *conf);
-void application_free(struct application *app);
+void ApplicationInit(struct application *app, const struct config *conf);
+void ApplicationFree(struct application *app);
 
-int application_load_font(struct application *app, const char *fname,
-                          const uint32_t font_size, const FT_Encoding enc);
+int ApplicationLoadFont(struct application *app, const char *fname,
+                        const uint32_t font_size, const FT_Encoding enc);
 
-void application_run_main(struct application *app);
+void ApplicationRunMain(struct application *app);
 
 #endif

@@ -18,21 +18,21 @@ struct render_target {
   uint32_t bg_texture_handle;
 };
 
-void glyph_cache_init(uint32_t capacity);
-void glyph_cache_free();
+void GlyphCacheInit(uint32_t capacity);
+void GlyphCacheFree();
 
-double glyph_cache_get_hit_ratio();
+double GlyphCacheGetHitRatio();
 
-void render_target_init(struct render_target *target, const FT_Face face);
-void render_set_orthographic_view(struct render_target *target,
-                                  const float screen_width,
-                                  const float screen_height);
+void RenderTargetInit(struct render_target *target, const FT_Face face);
+void RenderSetOrthographicView(struct render_target *target,
+                               const float screen_width,
+                               const float screen_height);
 
-void render_background(const struct render_target *grp, const float x,
-                       const float y, const RGBd_t color);
-uint32_t render_glyph(const struct render_target *grp, const uint32_t codept,
-                      const float x, const float y, const RGBd_t color);
-void render_text(const struct render_target *grp, const char *text,
-                 const float x, const float y, const RGBd_t color);
+void RenderBackground(const struct render_target *grp, const float x,
+                      const float y, const RGBd_t color);
+uint32_t RenderGlyph(const struct render_target *grp, const uint32_t codept,
+                     const float x, const float y, const RGBd_t color);
+void RenderText(const struct render_target *grp, const char *text,
+                const float x, const float y, const RGBd_t color);
 
 #endif

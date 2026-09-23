@@ -13,13 +13,13 @@
 #define GET_BYTE_COLUMN(_byte) ((0xff & _byte) >> 4)
 #define C1_CODE_FROM_ESC_FINAL_BYTE(_fbyte) (0xc0 ^ _fbyte)
 
-inline void control_code_free(struct control_code *cc) {
+inline void ControlCodeFree(struct control_code *cc) {
   if (cc->esc.type == ESC_C1_CONTROL && cc->esc.fe_type == C1_CONTROL_CSI) {
-    control_sequence_free(&cc->cs);
+    ControlSequenceFree(&cc->cs);
   }
 }
 
-inline void control_sequence_init(struct control_sequence *cs) {
+inline void ControlSequenceInit(struct control_sequence *cs) {
   cs->params = malloc(MAX_PARAM_NUM * sizeof(double));
   if (cs->params == NULL) {
     LOG_ERR("Cannot allocate space for control sequence params.");
@@ -33,13 +33,13 @@ inline void control_sequence_init(struct control_sequence *cs) {
   }
 }
 
-inline void control_sequence_free(struct control_sequence *cs) {
+inline void ControlSequenceFree(struct control_sequence *cs) {
   free(cs->params);
   free(cs->pparams);
 }
 
-inline int parse_escape_sequence(struct escape_sequence *seq, const char *buf,
-                                 const size_t bufsize) {
+inline int ParseEscapeSequence(struct escape_sequence *seq, const char *buf,
+                               const size_t bufsize) {
   // Assuming byte immediately previous to buf[0] is ESC, parse the escape
   // sequence into relevant components. Returns the index of the next byte
   // after the final byte of the escape sequence, relative to the starting
@@ -71,8 +71,8 @@ inline int parse_escape_sequence(struct escape_sequence *seq, const char *buf,
   return -1;
 }
 
-int parse_control_sequence(struct control_sequence *cs, const char *buf,
-                           const size_t bufsize) {
+int ParseControlSequence(struct control_sequence *cs, const char *buf,
+                         const size_t bufsize) {
 
   // Assuming the character immediately previous to buf[0] is CSI, parse the
   // control sequence into relevant components. Returns the index of the next
@@ -143,8 +143,8 @@ int parse_control_sequence(struct control_sequence *cs, const char *buf,
   return idx + 1;
 }
 
-int parse_control_code(struct control_code *cc, const char *buf,
-                       const size_t bufsize) {
+int ParseControlCode(struct control_code *cc, const char *buf,
+                     const size_t bufsize) {
 
   int idx = 0;
   cc->c0_code = buf[idx++];
@@ -156,7 +156,7 @@ int parse_control_code(struct control_code *cc, const char *buf,
 
   if (cc->c0_code == C0_CONTROL_ESC) {
 
-    int seq_len = parse_escape_sequence(&cc->esc, &buf[idx], bufsize - idx);
+    int seq_len = ParseEscapeSequence(&cc->esc, &buf[idx], bufsize - idx);
     if (seq_len == -1) {
       LOG_ERR("Invalid escape sequence.");
       return -1;
@@ -165,8 +165,8 @@ int parse_control_code(struct control_code *cc, const char *buf,
 
     if (cc->esc.type == ESC_C1_CONTROL && cc->esc.fe_type == C1_CONTROL_CSI) {
 
-      control_sequence_init(&cc->cs);
-      seq_len = parse_control_sequence(&cc->cs, &buf[idx], bufsize - idx);
+      ControlSequenceInit(&cc->cs);
+      seq_len = ParseControlSequence(&cc->cs, &buf[idx], bufsize - idx);
       if (seq_len == -1) {
         LOG_ERR("Invalid control sequence.");
         return -1;
@@ -183,8 +183,8 @@ int parse_control_code(struct control_code *cc, const char *buf,
   return idx;
 }
 
-void handle_control_sequence(struct input_buffer *ibuf,
-                             const struct control_sequence *cs) {
+void HandleControlSequence(struct input_buffer *ibuf,
+                           const struct control_sequence *cs) {
 
   int new_row = ibuf->crow;
   int new_col = ibuf->ccol;
@@ -196,7 +196,7 @@ void handle_control_sequence(struct input_buffer *ibuf,
       break;
     }
     new_row = ibuf->crow - cs->params[0];
-    input_buffer_set_cursor_pos(ibuf, new_row, new_col);
+    InputBufferSetCursorPos(ibuf, new_row, new_col);
     break;
   case CONTROL_SEQUENCE_CUD:
     if (cs->num_params != 1) {
@@ -204,7 +204,7 @@ void handle_control_sequence(struct input_buffer *ibuf,
       break;
     }
     new_row = ibuf->crow + cs->params[0];
-    input_buffer_set_cursor_pos(ibuf, new_row, new_col);
+    InputBufferSetCursorPos(ibuf, new_row, new_col);
     break;
   case CONTROL_SEQUENCE_CUF:
     if (cs->num_params != 1) {
@@ -212,7 +212,7 @@ void handle_control_sequence(struct input_buffer *ibuf,
       break;
     }
     new_col = ibuf->ccol - cs->params[0];
-    input_buffer_set_cursor_pos(ibuf, new_row, new_col);
+    InputBufferSetCursorPos(ibuf, new_row, new_col);
     break;
   case CONTROL_SEQUENCE_CUB:
     if (cs->num_params != 1) {
@@ -220,7 +220,7 @@ void handle_control_sequence(struct input_buffer *ibuf,
       break;
     }
     new_col = ibuf->ccol - cs->params[0];
-    input_buffer_set_cursor_pos(ibuf, new_row, new_col);
+    InputBufferSetCursorPos(ibuf, new_row, new_col);
     break;
   case CONTROL_SEQUENCE_CNL:
     if (cs->num_params != 1) {
@@ -228,7 +228,7 @@ void handle_control_sequence(struct input_buffer *ibuf,
       break;
     }
     new_row = ibuf->crow + cs->params[0] + 1;
-    input_buffer_set_cursor_pos(ibuf, new_row, 0);
+    InputBufferSetCursorPos(ibuf, new_row, 0);
     break;
   case CONTROL_SEQUENCE_CPL:
     if (cs->num_params != 1) {
@@ -236,14 +236,14 @@ void handle_control_sequence(struct input_buffer *ibuf,
       break;
     }
     new_row = ibuf->crow - cs->params[0] - 1;
-    input_buffer_set_cursor_pos(ibuf, new_row, 0);
+    InputBufferSetCursorPos(ibuf, new_row, 0);
     break;
   case CONTROL_SEQUENCE_CHA:
     if (cs->num_params != 1) {
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    input_buffer_set_cursor_pos(ibuf, new_row, cs->params[0]);
+    InputBufferSetCursorPos(ibuf, new_row, cs->params[0]);
     break;
   case CONTROL_SEQUENCE_HVP:
   case CONTROL_SEQUENCE_CUP:
@@ -251,9 +251,9 @@ void handle_control_sequence(struct input_buffer *ibuf,
       LOG_ERR("Unrecognized escape sequence '\\ef'.");
       break;
     }
-    input_buffer_set_cursor_pos(ibuf, 0, 0);
+    InputBufferSetCursorPos(ibuf, 0, 0);
     if (cs->num_params == 2) {
-      input_buffer_set_cursor_pos(ibuf, cs->params[0], cs->params[1]);
+      InputBufferSetCursorPos(ibuf, cs->params[0], cs->params[1]);
     } else {
       LOG_ERR("Unrecognized escape sequence.");
       break;
@@ -271,17 +271,17 @@ void handle_control_sequence(struct input_buffer *ibuf,
     }
     if (cs->num_params == 0 || (cs->num_params == 1 && cs->params[0] == 0)) {
       // Erase from cursor until end of screen
-      input_buffer_erase_to_end(ibuf);
+      InputBufferEraseToEnd(ibuf);
       break;
     }
     if (cs->params[0] == 1) {
       // Erase from cursor until beginning of screen
-      input_buffer_erase_to_beginning(ibuf);
+      InputBufferEraseToBeginning(ibuf);
       break;
     }
     if (cs->params[0] == 2) {
       // Erase entire screen
-      input_buffer_clear_screen(ibuf);
+      InputBufferClearScreen(ibuf);
       break;
     }
     if (cs->params[0] == 3) {
@@ -297,17 +297,17 @@ void handle_control_sequence(struct input_buffer *ibuf,
     }
     if (cs->num_params == 0 || (cs->num_params == 1 && cs->params[0] == 0)) {
       // Erase from cursor until end of line
-      input_buffer_erase_to_end_of_line(ibuf);
+      InputBufferEraseToEndOfLine(ibuf);
       break;
     }
     if (cs->params[0] == 1) {
       // Erase from cursor until beginning of line
-      input_buffer_erase_to_start_of_line(ibuf);
+      InputBufferEraseToStartOfLine(ibuf);
       break;
     }
     if (cs->params[0] == 2) {
       // Erase entire line
-      input_buffer_erase_line(ibuf);
+      InputBufferEraseLine(ibuf);
       break;
     }
     break;
@@ -333,7 +333,7 @@ void handle_control_sequence(struct input_buffer *ibuf,
   }
 }
 
-void handle_control_code(struct input_buffer *ibuf, struct control_code *cc) {
+void HandleControlCode(struct input_buffer *ibuf, struct control_code *cc) {
 
   // NOTE: This handles the control codes whose behavior is specified by the
   // Unicode standard, for future compatability. All are C0 control codes
@@ -359,26 +359,26 @@ void handle_control_code(struct input_buffer *ibuf, struct control_code *cc) {
   case C0_CONTROL_BEL:
     LOG_ERR("Bell not implemented.");
   case C0_CONTROL_BS:
-    input_buffer_move_cursor_back(ibuf);
+    InputBufferMoveCursorBack(ibuf);
     break;
   case C0_CONTROL_HT:
     LOG_ERR("Tab not implemented.");
     break;
   case C0_CONTROL_LF:
-    input_buffer_linefeed(ibuf);
+    InputBufferLineFeed(ibuf);
     break;
   case C0_CONTROL_VT:
     LOG_ERR("Vertical tab not implemented.");
     break;
   case C0_CONTROL_FF:
-    input_buffer_form_feed(ibuf);
+    InputBufferFormFeed(ibuf);
     break;
   case C0_CONTROL_CR:
-    input_buffer_return_carridge(ibuf);
+    InputBufferReturnCarridge(ibuf);
     break;
   case C0_CONTROL_ESC:
     if (cc->esc.type == ESC_C1_CONTROL && cc->esc.fe_type == C1_CONTROL_CSI) {
-      handle_control_sequence(ibuf, &cc->cs);
+      HandleControlSequence(ibuf, &cc->cs);
     }
     break;
   default:

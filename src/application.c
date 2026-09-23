@@ -23,8 +23,8 @@
 // TODO: Get some better color processing
 // TODO: Replace aborts with better error handling
 
-static inline int font_set_size(FT_Face face, const uint32_t font_size,
-                                const float xscale, const float yscale) {
+static inline int FontSetSize(FT_Face face, const uint32_t font_size,
+                              const float xscale, const float yscale) {
 
   uint32_t nominal_dpi = 72;
   uint32_t font_size_inches = font_size * 72;
@@ -39,8 +39,8 @@ static inline int font_set_size(FT_Face face, const uint32_t font_size,
   return 0;
 }
 
-int application_load_font(struct application *app, const char *fname,
-                          const uint32_t font_size, const FT_Encoding enc) {
+int ApplicationLoadFont(struct application *app, const char *fname,
+                        const uint32_t font_size, const FT_Encoding enc) {
 
   if (app->num_fonts + 1 >= MAX_FONT_NUMBER) {
     LOG_ERR("Maximum number of fonts loaded.");
@@ -61,7 +61,7 @@ int application_load_font(struct application *app, const char *fname,
     return 0;
   }
 
-  if (font_set_size(next_font, font_size, app->win_xscale, app->win_yscale) !=
+  if (FontSetSize(next_font, font_size, app->win_xscale, app->win_yscale) !=
       0) {
     LOG_ERR("font_set_size");
     return 0;
@@ -71,10 +71,10 @@ int application_load_font(struct application *app, const char *fname,
   return 1;
 }
 
-static void glfw_error_callback(int error, const char *msg) { LOG_ERR(msg); }
+static void glfwErrorCallback(int error, const char *msg) { LOG_ERR(msg); }
 
-static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
-                              int action, int mods) {
+static void glfwKeyCallback(GLFWwindow *win, int key, int scancode, int action,
+                            int mods) {
 
   char ctrl;
   if (action == GLFW_PRESS) {
@@ -100,7 +100,7 @@ static void glfw_key_callback(GLFWwindow *win, int key, int scancode,
   }
 }
 
-static void glfw_char_callback(GLFWwindow *win, unsigned int codepoint) {
+static void glfwCharCallback(GLFWwindow *win, unsigned int codepoint) {
 
   struct application *app_ctxt = glfwGetWindowUserPointer(win);
   // TODO: Suould we be doing IO during a callback like this, or buffering
@@ -112,11 +112,11 @@ static void glfw_char_callback(GLFWwindow *win, unsigned int codepoint) {
   }
 }
 
-void application_init(struct application *app, const struct config *conf) {
+void ApplicationInit(struct application *app, const struct config *conf) {
 
   // ----- Initialize logging -----
-  log_set_level(LOG_INFO);
-  log_set_output(stderr);
+  LogSetLevel(LOG_INFO);
+  LogSetOutput(stderr);
   LOG_INFO("Logging initialized.");
 
   // ----- Load config -----
@@ -137,7 +137,7 @@ void application_init(struct application *app, const struct config *conf) {
     LOG_ERR("glfwInit.");
     abort();
   }
-  glfwSetErrorCallback(glfw_error_callback);
+  glfwSetErrorCallback(glfwErrorCallback);
 
   glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
   glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
@@ -151,8 +151,8 @@ void application_init(struct application *app, const struct config *conf) {
   }
   glfwMakeContextCurrent(app->window);
 
-  glfwSetKeyCallback(app->window, glfw_key_callback);
-  glfwSetCharCallback(app->window, glfw_char_callback);
+  glfwSetKeyCallback(app->window, glfwKeyCallback);
+  glfwSetCharCallback(app->window, glfwCharCallback);
 
   glfwGetWindowContentScale(app->window, &app->win_xscale, &app->win_yscale);
   LOG_INFO("GLFW Window created.");
@@ -164,8 +164,8 @@ void application_init(struct application *app, const struct config *conf) {
   app->num_fonts = 0;
   while ((font_path = conf->font_paths[app->num_fonts]) != NULL) {
     LOG_MESSAGE(LOG_INFO, "Loading font from %s.", font_path);
-    if (!application_load_font(app, font_path, conf->font_sizes[app->num_fonts],
-                               FT_ENCODING_UNICODE)) {
+    if (!ApplicationLoadFont(app, font_path, conf->font_sizes[app->num_fonts],
+                             FT_ENCODING_UNICODE)) {
       LOG_MESSAGE(LOG_ERROR, "Cannot load font from path %s.", font_path);
       exit(EXIT_FAILURE);
     }
@@ -181,10 +181,10 @@ void application_init(struct application *app, const struct config *conf) {
   int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
   LOG_MESSAGE(LOG_INFO, "Terminal window has %d rows, %d cols.", nrows, ncols);
 
-  input_buf_init(&app->ibuf, nrows, ncols);
+  InputBufferInit(&app->ibuf, nrows, ncols);
 
   // ------ Initialize glyph cache ------
-  glyph_cache_init(1024);
+  GlyphCacheInit(1024);
   LOG_INFO("Initialized glyph cache.");
 
   // ----- Initialize OpenGL Loader -----
@@ -202,11 +202,11 @@ void application_init(struct application *app, const struct config *conf) {
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-void application_free(struct application *app) {
+void ApplicationFree(struct application *app) {
 
   LOG_INFO("Cleaning up...");
-  glyph_cache_free();
-  input_buf_free(&app->ibuf);
+  GlyphCacheFree();
+  InputBufferFree(&app->ibuf);
 
   glfwDestroyWindow(app->window);
   glfwTerminate();
@@ -217,7 +217,7 @@ void application_free(struct application *app) {
   FT_Done_FreeType(app->ft_library);
 }
 
-static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
+static inline int ReadBytes(struct input_buffer *ibuf, const int fd) {
 
   // NOTE: This currently assumes that any escape sequences fit in the buffer
   // we allocate here. This may require changing the "handle_control_code"
@@ -225,7 +225,7 @@ static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
   // to).
 
   size_t bufsz = 1024;
-  char *buf = malloc_chk(bufsz);
+  char *buf = MallocChecked(bufsz);
 
   ssize_t bytes_read = read(fd, buf, bufsz);
   if (bytes_read <= 0) {
@@ -240,7 +240,7 @@ static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
     if (iscntrl(buf[i])) {
 
       struct control_code cc = {};
-      int offset = parse_control_code(&cc, &buf[i], bytes_read - i);
+      int offset = ParseControlCode(&cc, &buf[i], bytes_read - i);
       if (offset <= 0) {
         continue;
       }
@@ -248,7 +248,7 @@ static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
       LOG_MESSAGE(LOG_DEBUG, "Read control character ^%c.",
                   C0_CARET_NOTATION(buf[i]));
 
-      handle_control_code(ibuf, &cc);
+      HandleControlCode(ibuf, &cc);
       i += offset;
 
     } else {
@@ -261,7 +261,7 @@ static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
         break;
       }
 
-      input_buffer_push_codepoint(ibuf, codepoint);
+      InputBufferPushCodepoint(ibuf, codepoint);
       ++i;
     }
   }
@@ -270,7 +270,7 @@ static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
   return bytes_read;
 }
 
-static inline void poll_pty_input(struct application *app) {
+static inline void PollPtyInput(struct application *app) {
 
   struct pollfd pollfds[1] = {
       (struct pollfd){
@@ -280,7 +280,7 @@ static inline void poll_pty_input(struct application *app) {
   };
   if (poll(pollfds, 1, 0) > 0) {
     if (pollfds[0].revents & POLLIN) {
-      read_bytes(&app->ibuf, app->mfd);
+      ReadBytes(&app->ibuf, app->mfd);
     }
 
     if (pollfds[0].revents & POLLERR) {
@@ -289,14 +289,14 @@ static inline void poll_pty_input(struct application *app) {
   }
 }
 
-static inline int poll_has_child_exited(struct application *app) {
+static inline int PollHasChildExited(struct application *app) {
   int proc_status;
   return (app->child_pid == waitpid(app->child_pid, &proc_status, WNOHANG));
 }
 
-static inline void draw_screen(struct application *app,
-                               const struct render_target *render_target,
-                               const RGBd_t bg_color, const RGBd_t text_color) {
+static inline void DrawScreen(struct application *app,
+                              const struct render_target *render_target,
+                              const RGBd_t bg_color, const RGBd_t text_color) {
 
   float xpos = 0;
   float ypos = app->win_height;
@@ -305,13 +305,13 @@ static inline void draw_screen(struct application *app,
     int col = 0;
     uint32_t codepoint;
     while (col < app->ibuf.ncols &&
-           (codepoint = input_buf_at(&app->ibuf, row, col)) != 0) {
+           (codepoint = InputBufferGetAt(&app->ibuf, row, col)) != 0) {
 
       if (codepoint == 0)
         continue;
 
-      render_background(render_target, xpos, ypos, bg_color);
-      render_glyph(render_target, codepoint, xpos, ypos, text_color);
+      RenderBackground(render_target, xpos, ypos, bg_color);
+      RenderGlyph(render_target, codepoint, xpos, ypos, text_color);
 
       xpos += render_target->cell_wd;
       col++;
@@ -322,9 +322,9 @@ static inline void draw_screen(struct application *app,
       double current_time = glfwGetTime();
       if ((int)(1000 * current_time) % (2 * app->blink_duration) <
           app->blink_duration) {
-        render_background(render_target, xpos, ypos, WHITE);
+        RenderBackground(render_target, xpos, ypos, WHITE);
       } else {
-        render_background(render_target, xpos, ypos, bg_color);
+        RenderBackground(render_target, xpos, ypos, bg_color);
       }
     }
 
@@ -332,10 +332,10 @@ static inline void draw_screen(struct application *app,
   }
 }
 
-static inline void draw_debug_info(struct application *app,
-                                   const struct render_target *render_target,
-                                   const double frame_time,
-                                   const double ms_elapsed) {
+static inline void DrawDebugInfo(struct application *app,
+                                 const struct render_target *render_target,
+                                 const double frame_time,
+                                 const double ms_elapsed) {
 
   // TODO: De-duplicate this
   char txt[12];
@@ -343,25 +343,25 @@ static inline void draw_debug_info(struct application *app,
   float text_x = app->win_width - render_target->cell_wd * strlen(txt) -
                  render_target->cell_ht;
   float text_y = app->win_height - render_target->cell_ht;
-  render_text(render_target, txt, text_x, text_y, BLUE);
+  RenderText(render_target, txt, text_x, text_y, BLUE);
 
   snprintf(txt, 12, "%.0f fps", 1000 / ms_elapsed);
   text_x = app->win_width - render_target->cell_wd * strlen(txt) -
            render_target->cell_ht;
   text_y = app->win_height - 2 * render_target->cell_ht;
-  render_text(render_target, txt, text_x, text_y, BLUE);
+  RenderText(render_target, txt, text_x, text_y, BLUE);
 
-  snprintf(txt, 12, "%3.1f%% hits", 100 * glyph_cache_get_hit_ratio());
+  snprintf(txt, 12, "%3.1f%% hits", 100 * GlyphCacheGetHitRatio());
   text_x = app->win_width - render_target->cell_wd * strlen(txt) -
            render_target->cell_ht;
   text_y = app->win_height - 3 * render_target->cell_ht;
-  render_text(render_target, txt, text_x, text_y, BLUE);
+  RenderText(render_target, txt, text_x, text_y, BLUE);
 }
 
-void application_run_main(struct application *app) {
+void ApplicationRunMain(struct application *app) {
 
   struct render_target active_font_render_target;
-  render_target_init(&active_font_render_target, app->active_font);
+  RenderTargetInit(&active_font_render_target, app->active_font);
 
   // Set ourselves as the user window pointer in glfw, so that we have access
   // to the application context within callbacks.
@@ -383,7 +383,7 @@ void application_run_main(struct application *app) {
 
     // Poll system to see if the child process running
     // the shell has exited
-    if (poll_has_child_exited(app)) {
+    if (PollHasChildExited(app)) {
       // If it has, close the window
       LOG_INFO("Closing GLFW window...");
       glfwSetWindowShouldClose(app->window, GLFW_TRUE);
@@ -392,22 +392,22 @@ void application_run_main(struct application *app) {
     // Poll master pseudoterminal device for possibility of IO
     // TODO: Create an integrated event system that can handle both this
     // and the events from glfw.
-    poll_pty_input(app);
+    PollPtyInput(app);
 
     // NOTE: This snippet getting the framebuffer size was from the glfw
     // example code. Do we really have to do this every time we loop? Would
     // it not be sufficient to handle resizing events with a callback?
     int width, height;
     glfwGetFramebufferSize(app->window, &width, &height);
-    render_set_orthographic_view(&active_font_render_target, width, height);
+    RenderSetOrthographicView(&active_font_render_target, width, height);
 
     // Draw the input buffer to the screen
     glViewport(0, 0, width, height);
     glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(active_font_render_target.shader_program);
 
-    draw_screen(app, &active_font_render_target, BLACK, WHITE);
-    draw_debug_info(app, &active_font_render_target, frame_time, ms_elapsed);
+    DrawScreen(app, &active_font_render_target, BLACK, WHITE);
+    DrawDebugInfo(app, &active_font_render_target, frame_time, ms_elapsed);
 
     glfwPollEvents();
     glfwSwapBuffers(app->window);

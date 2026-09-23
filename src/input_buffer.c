@@ -7,8 +7,8 @@
 #include "logging.h"
 #include "util.h"
 
-inline void input_buf_init(struct input_buffer *ibuf, const int nrows,
-                           const int ncols) {
+inline void InputBufferInit(struct input_buffer *ibuf, const int nrows,
+                            const int ncols) {
   ibuf->ncols = ncols;
   ibuf->nrows = nrows;
 
@@ -21,25 +21,25 @@ inline void input_buf_init(struct input_buffer *ibuf, const int nrows,
   ibuf->last_line = 0;
 
   size_t lbuf_size = ibuf->num_lines * sizeof(uint32_t);
-  ibuf->line_lens = malloc_chk(lbuf_size);
-  ibuf->lines = malloc_chk(lbuf_size);
+  ibuf->line_lens = MallocChecked(lbuf_size);
+  ibuf->lines = MallocChecked(lbuf_size);
 
   memset(ibuf->line_lens, 0, lbuf_size);
   memset(ibuf->lines, 0, lbuf_size);
 
   ibuf->write_pos = 0;
   ibuf->sbuf_size = 2 * nrows * (ncols + 1) * sizeof(uint32_t);
-  ibuf->sbuf = malloc_chk(ibuf->sbuf_size);
+  ibuf->sbuf = MallocChecked(ibuf->sbuf_size);
   memset(ibuf->sbuf, 0, ibuf->sbuf_size);
 }
 
-inline void input_buf_free(struct input_buffer *ibuf) {
+inline void InputBufferFree(struct input_buffer *ibuf) {
   free(ibuf->line_lens);
   free(ibuf->lines);
   free(ibuf->sbuf);
 }
 
-inline uint32_t input_buf_at(struct input_buffer *ibuf, int row, int col) {
+inline uint32_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col) {
 
   uint32_t line_idx = (ibuf->top_line + row) % ibuf->num_lines;
   if (col >= ibuf->line_lens[line_idx]) {
@@ -54,8 +54,8 @@ inline uint32_t input_buf_at(struct input_buffer *ibuf, int row, int col) {
   return ibuf->sbuf[buf_idx];
 }
 
-inline void input_buffer_push_codepoint(struct input_buffer *ibuf,
-                                        uint32_t codepoint) {
+inline void InputBufferPushCodepoint(struct input_buffer *ibuf,
+                                     uint32_t codepoint) {
 
   uint32_t line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
   ibuf->write_pos = (ibuf->lines[line_idx] + ibuf->ccol) % ibuf->sbuf_size;
@@ -76,8 +76,8 @@ inline void input_buffer_push_codepoint(struct input_buffer *ibuf,
               ibuf->ccol, ibuf->crow);
 }
 
-inline void input_buffer_set_cursor_pos(struct input_buffer *ibuf, int row,
-                                        int col) {
+inline void InputBufferSetCursorPos(struct input_buffer *ibuf, int row,
+                                    int col) {
   if (row < 0)
     row = 0;
   if (row > ibuf->nrows)
@@ -92,17 +92,17 @@ inline void input_buffer_set_cursor_pos(struct input_buffer *ibuf, int row,
   ibuf->ccol = col;
 }
 
-inline void input_buffer_move_cursor_back(struct input_buffer *ibuf) {
+inline void InputBufferMoveCursorBack(struct input_buffer *ibuf) {
   if (ibuf->ccol > 0) {
     --ibuf->ccol;
   }
 }
 
-inline void input_buffer_return_carridge(struct input_buffer *ibuf) {
+inline void InputBufferReturnCarridge(struct input_buffer *ibuf) {
   ibuf->ccol = 0;
 }
 
-inline void input_buffer_linefeed(struct input_buffer *ibuf) {
+inline void InputBufferLineFeed(struct input_buffer *ibuf) {
 
   ibuf->last_line = (ibuf->last_line + 1) % ibuf->num_lines;
   if ((ibuf->top_line + ibuf->nrows) % ibuf->num_lines == ibuf->last_line) {
@@ -118,19 +118,19 @@ inline void input_buffer_linefeed(struct input_buffer *ibuf) {
   ibuf->line_lens[ibuf->last_line] = 0;
 }
 
-inline void input_buffer_form_feed(struct input_buffer *ibuf) {
+inline void InputBufferFormFeed(struct input_buffer *ibuf) {
   LOG_ERR("Not implemented.");
   abort();
 }
 
-inline void input_buffer_clear_screen(struct input_buffer *ibuf) {
+inline void InputBufferClearScreen(struct input_buffer *ibuf) {
   for (int i = 0; i < ibuf->nrows; ++i) {
     int next_line_idx = (ibuf->top_line + i) % ibuf->num_lines;
     ibuf->line_lens[next_line_idx] = 0;
   }
 }
 
-inline void input_buffer_erase_to_end(struct input_buffer *ibuf) {
+inline void InputBufferEraseToEnd(struct input_buffer *ibuf) {
   // Erase from cursor until end of screen
   int line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
   ibuf->line_lens[line_idx] = ibuf->ccol;
@@ -142,7 +142,7 @@ inline void input_buffer_erase_to_end(struct input_buffer *ibuf) {
   }
 }
 
-inline void input_buffer_erase_to_beginning(struct input_buffer *ibuf) {
+inline void InputBufferEraseToBeginning(struct input_buffer *ibuf) {
   // Erase from cursor until beginning of screen
   int line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
   ibuf->line_lens[line_idx] -= ibuf->ccol;
@@ -155,20 +155,20 @@ inline void input_buffer_erase_to_beginning(struct input_buffer *ibuf) {
   }
 }
 
-inline void input_buffer_erase_to_end_of_line(struct input_buffer *ibuf) {
+inline void InputBufferEraseToEndOfLine(struct input_buffer *ibuf) {
   // Erase from cursor until end of line
   int line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
   ibuf->line_lens[line_idx] = ibuf->ccol;
 }
 
-inline void input_buffer_erase_to_start_of_line(struct input_buffer *ibuf) {
+inline void InputBufferEraseToStartOfLine(struct input_buffer *ibuf) {
   // Erase from cursor until beginning of line
   int line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
   ibuf->line_lens[line_idx] -= ibuf->ccol;
   ibuf->lines[line_idx] = ibuf->ccol;
 }
 
-inline void input_buffer_erase_line(struct input_buffer *ibuf) {
+inline void InputBufferEraseLine(struct input_buffer *ibuf) {
   // Erase entire line
   int line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
   ibuf->line_lens[line_idx] = 0;

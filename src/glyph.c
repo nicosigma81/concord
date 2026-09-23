@@ -1,14 +1,18 @@
 #include <assert.h>
+#include <fcntl.h>
+#include <stdint.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
 #include <glad/gl.h>
-// GLFW include after glad
 
 #include "glyph.h"
 #include "logging.h"
-#include "shader_loader.h"
 #include "util.h"
 
 struct glyph {
@@ -51,7 +55,7 @@ struct glyph_cache {
 
 } g_glyph_cache = {};
 
-inline void glyph_cache_init(uint32_t capacity) {
+inline void GlyphCacheInit(uint32_t capacity) {
 
   g_glyph_cache.capacity = capacity;
 
@@ -68,37 +72,38 @@ inline void glyph_cache_init(uint32_t capacity) {
 
   size_t table_bytes =
       g_glyph_cache.table_size * sizeof(struct glyph_cache_entry *);
-  g_glyph_cache.table = malloc_chk(table_bytes);
+  g_glyph_cache.table = MallocChecked(table_bytes);
   memset(g_glyph_cache.table, 0, table_bytes);
 
   g_glyph_cache.num_entries = 0;
-  g_glyph_cache.list = malloc_chk(capacity * sizeof(struct glyph_cache_entry));
+  g_glyph_cache.list =
+      MallocChecked(capacity * sizeof(struct glyph_cache_entry));
 
   g_glyph_cache.nil = (struct glyph_cache_entry){};
   g_glyph_cache.nil.next = &g_glyph_cache.nil;
   g_glyph_cache.nil.prev = &g_glyph_cache.nil;
 }
 
-inline void glyph_cache_free() {
+inline void GlyphCacheFree() {
   free(g_glyph_cache.table);
   free(g_glyph_cache.list);
 }
 
-inline double glyph_cache_get_hit_ratio() {
+inline double GlyphCacheGetHitRatio() {
 
   if (g_glyph_cache.num_lookups == 0)
     return 1;
   return (double)g_glyph_cache.num_hits / g_glyph_cache.num_lookups;
 }
 
-static inline uint32_t hash_codept(uint32_t key) {
+static inline uint32_t HashCodepoint(uint32_t key) {
   key ^= key >> (32 - g_glyph_cache.table_bits);
   return (0x9e3779b9 * key) >> (32 - g_glyph_cache.table_bits);
 }
 
-static inline int64_t table_get_slot(uint32_t key) {
+static inline int64_t TableGetSlot(uint32_t key) {
 
-  uint32_t slot = hash_codept(key) % g_glyph_cache.table_size;
+  uint32_t slot = HashCodepoint(key) % g_glyph_cache.table_size;
   struct glyph_cache_entry *node = g_glyph_cache.table[slot];
 
   while (node != NULL) {
@@ -115,9 +120,9 @@ static inline int64_t table_get_slot(uint32_t key) {
   return slot;
 }
 
-static inline void table_remove(uint32_t key) {
+static inline void TableRemove(uint32_t key) {
 
-  int64_t slot = table_get_slot(key);
+  int64_t slot = TableGetSlot(key);
   if (slot <= 0)
     return;
 
@@ -135,7 +140,7 @@ static inline void table_remove(uint32_t key) {
       if (next_entry == NULL)
         return;
 
-      uint32_t next_slot_key = hash_codept(next_entry->gp.codept);
+      uint32_t next_slot_key = HashCodepoint(next_entry->gp.codept);
       prev_slot_probe = (slot - next_slot_key) % g_glyph_cache.table_size;
       next_slot_probe = (next_slot - next_slot_key) % g_glyph_cache.table_size;
 
@@ -147,8 +152,8 @@ static inline void table_remove(uint32_t key) {
 }
 
 static inline void
-glyph_cache_list_insert_after(struct glyph_cache_entry *node,
-                              struct glyph_cache_entry *new_node) {
+GlyphCacheListInsertAfter(struct glyph_cache_entry *node,
+                          struct glyph_cache_entry *new_node) {
 
   new_node->next = node->next;
   node->next = new_node;
@@ -157,17 +162,17 @@ glyph_cache_list_insert_after(struct glyph_cache_entry *node,
   new_node->next->prev = new_node;
 }
 
-static inline void glyph_cache_list_remove(struct glyph_cache_entry *node) {
+static inline void GlyphCacheListRemove(struct glyph_cache_entry *node) {
 
   node->prev->next = node->next;
   node->next->prev = node->prev;
 }
 
-static struct glyph *glyph_cache_get(uint32_t codept) {
+static struct glyph *GlyphCacheGet(uint32_t codept) {
 
   ++g_glyph_cache.num_lookups;
 
-  int64_t slot = table_get_slot(codept);
+  int64_t slot = TableGetSlot(codept);
   if (slot < 0)
     return NULL;
 
@@ -177,15 +182,15 @@ static struct glyph *glyph_cache_get(uint32_t codept) {
 
   ++g_glyph_cache.num_hits;
 
-  glyph_cache_list_remove(node);
-  glyph_cache_list_insert_after(&g_glyph_cache.nil, node);
+  GlyphCacheListRemove(node);
+  GlyphCacheListInsertAfter(&g_glyph_cache.nil, node);
 
   return &node->gp;
 }
 
-static void glyph_cache_put(uint32_t codept, struct glyph *gp) {
+static void GlyphCachePut(uint32_t codept, struct glyph *gp) {
 
-  int64_t slot = table_get_slot(codept);
+  int64_t slot = TableGetSlot(codept);
   if (slot < 0) {
     LOG_ERR("Glyph cache table size exceeded!\n");
     abort();
@@ -196,8 +201,8 @@ static void glyph_cache_put(uint32_t codept, struct glyph *gp) {
   if (node != NULL) {
 
     node->gp = *gp;
-    glyph_cache_list_remove(node);
-    glyph_cache_list_insert_after(&g_glyph_cache.nil, node);
+    GlyphCacheListRemove(node);
+    GlyphCacheListInsertAfter(&g_glyph_cache.nil, node);
 
     return;
   }
@@ -208,8 +213,8 @@ static void glyph_cache_put(uint32_t codept, struct glyph *gp) {
     struct glyph_cache_entry *lru_node = g_glyph_cache.nil.prev;
     next_idx = lru_node->idx;
 
-    glyph_cache_list_remove(lru_node);
-    table_remove(lru_node->gp.codept);
+    GlyphCacheListRemove(lru_node);
+    TableRemove(lru_node->gp.codept);
 
     --g_glyph_cache.num_entries;
   }
@@ -219,9 +224,9 @@ static void glyph_cache_put(uint32_t codept, struct glyph *gp) {
   next_node->gp = *gp;
   next_node->idx = next_idx;
 
-  glyph_cache_list_insert_after(&g_glyph_cache.nil, next_node);
+  GlyphCacheListInsertAfter(&g_glyph_cache.nil, next_node);
 
-  slot = table_get_slot(codept);
+  slot = TableGetSlot(codept);
   if (slot < 0) {
     LOG_ERR("Glyph cache table size exceeded!\n");
     abort();
@@ -232,8 +237,8 @@ static void glyph_cache_put(uint32_t codept, struct glyph *gp) {
   ++g_glyph_cache.num_entries;
 }
 
-static inline void bake_glyph_texture(uint32_t texture_handle, int width,
-                                      int height, uint8_t *buffer) {
+static inline void BakeGlyphTexture(uint32_t texture_handle, int width,
+                                    int height, uint8_t *buffer) {
 
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glBindTexture(GL_TEXTURE_2D, texture_handle);
@@ -246,8 +251,8 @@ static inline void bake_glyph_texture(uint32_t texture_handle, int width,
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 }
 
-static int rasterize_font_glyph(struct glyph *gp, FT_UInt *prev_glyph,
-                                const FT_Face face, const uint32_t codept) {
+static int RasterizeFontGlyph(struct glyph *gp, FT_UInt *prev_glyph,
+                              const FT_Face face, const uint32_t codept) {
 
   FT_UInt glyph_id = FT_Get_Char_Index(face, codept);
   int err = FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER);
@@ -290,32 +295,124 @@ static int rasterize_font_glyph(struct glyph *gp, FT_UInt *prev_glyph,
   };
 
   glGenTextures(1, &gp->texture_handle);
-  bake_glyph_texture(gp->texture_handle, gp->width, gp->height,
-                     face->glyph->bitmap.buffer);
+  BakeGlyphTexture(gp->texture_handle, gp->width, gp->height,
+                   face->glyph->bitmap.buffer);
 
   return 0;
 }
 
-static inline void fetch_glyph(struct glyph *gp, FT_Face face,
-                               const uint32_t codept) {
+static inline void FetchGlyph(struct glyph *gp, FT_Face face,
+                              const uint32_t codept) {
 
-  struct glyph *cached_gp = glyph_cache_get(codept);
+  struct glyph *cached_gp = GlyphCacheGet(codept);
   if (cached_gp == NULL) {
 
     *gp = (struct glyph){};
-    if (rasterize_font_glyph(gp, NULL, face, codept) == -1) {
+    if (RasterizeFontGlyph(gp, NULL, face, codept) == -1) {
       LOG_ERR("Cannot rasterize glyph.\n");
     }
 
-    glyph_cache_put(codept, gp);
+    GlyphCachePut(codept, gp);
     return;
   }
 
   *gp = *cached_gp;
 }
 
-inline void render_target_init(struct render_target *target,
-                               const FT_Face face) {
+static int LoadShaderSource(const char *path, const GLenum type,
+                            uint32_t *shader_id) {
+
+  int fd = open(path, O_RDONLY);
+  if (fd == -1) {
+    LOG_MESSAGE(LOG_ERROR, "Cannot open file %s.\n", path);
+    return 1;
+  }
+
+  struct stat sb;
+  if (fstat(fd, &sb) == -1) {
+    LOG_MESSAGE(LOG_ERROR, "Cannot access file %s.\n", path);
+    return 1;
+  }
+
+  const char *file_ptr = mmap(NULL, sb.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
+  if (file_ptr == MAP_FAILED) {
+    LOG_MESSAGE(LOG_ERROR, "Cannot map file %s.\n", path);
+    return 1;
+  }
+  LOG_MESSAGE(LOG_DEBUG, "Compiling shader with source\n%s", file_ptr);
+
+  *shader_id = glCreateShader(type);
+  glShaderSource(*shader_id, 1, &file_ptr, NULL);
+
+  if (munmap((char *)file_ptr, sb.st_size) == -1) {
+    LOG_MESSAGE(LOG_ERROR, "Cannot unmap file %s.\n", path);
+    return 1;
+  }
+
+  if (close(fd) == -1) {
+    LOG_MESSAGE(LOG_ERROR, "Cannot close file %s.\n", path);
+    return 1;
+  }
+
+  return 0;
+}
+
+static int LoadShaderFromFile(uint32_t *shader_program_id,
+                              const char *vertex_src_path,
+                              const char *fragment_src_path) {
+
+  int compile_success;
+  const size_t logsize = 512;
+  char info_log[logsize];
+
+  uint32_t vertex_shader_id;
+  int err =
+      LoadShaderSource(vertex_src_path, GL_VERTEX_SHADER, &vertex_shader_id);
+  if (err) {
+    return 0;
+  }
+
+  glCompileShader(vertex_shader_id);
+  glGetShaderiv(vertex_shader_id, GL_COMPILE_STATUS, &compile_success);
+  if (!compile_success) {
+    glGetShaderInfoLog(vertex_shader_id, logsize, NULL, info_log);
+    LOG_MESSAGE(LOG_ERROR, "glGetShaderInfoLog: %s", info_log);
+    return 0;
+  }
+
+  uint32_t fragment_shader_id;
+  err = LoadShaderSource(fragment_src_path, GL_FRAGMENT_SHADER,
+                         &fragment_shader_id);
+  if (err) {
+    return 0;
+  }
+
+  glCompileShader(fragment_shader_id);
+  glGetShaderiv(fragment_shader_id, GL_COMPILE_STATUS, &compile_success);
+  if (!compile_success) {
+    glGetShaderInfoLog(fragment_shader_id, logsize, NULL, info_log);
+    LOG_MESSAGE(LOG_ERROR, "glGetShaderInfoLog: %s", info_log);
+    return 0;
+  }
+
+  *shader_program_id = glCreateProgram();
+  glAttachShader(*shader_program_id, vertex_shader_id);
+  glAttachShader(*shader_program_id, fragment_shader_id);
+  glLinkProgram(*shader_program_id);
+  glGetProgramiv(*shader_program_id, GL_LINK_STATUS, &compile_success);
+  if (!compile_success) {
+    glGetProgramInfoLog(*shader_program_id, logsize, NULL, info_log);
+    LOG_MESSAGE(LOG_ERROR, "glGetProgramInfoLog: %s", info_log);
+    return 0;
+  }
+
+  glDeleteShader(vertex_shader_id);
+  glDeleteShader(fragment_shader_id);
+
+  return 1;
+}
+
+inline void RenderTargetInit(struct render_target *target, const FT_Face face) {
 
   target->face = face;
   const int width = face->size->metrics.max_advance >> 6;
@@ -325,15 +422,15 @@ inline void render_target_init(struct render_target *target,
 
   // Generate a blank texture for filling background cells
   size_t tbuf_sz = width * height;
-  uint8_t *tbuf = malloc_chk(tbuf_sz);
+  uint8_t *tbuf = MallocChecked(tbuf_sz);
   memset(tbuf, 255, tbuf_sz);
   glGenTextures(1, &target->bg_texture_handle);
-  bake_glyph_texture(target->bg_texture_handle, width, height, tbuf);
+  BakeGlyphTexture(target->bg_texture_handle, width, height, tbuf);
   free(tbuf);
 
   // Load shaders
-  if (!shader_load_from_file(&target->shader_program, "shaders/vertex.glsl",
-                             "shaders/fragment.glsl")) {
+  if (!LoadShaderFromFile(&target->shader_program, "shaders/vertex.glsl",
+                          "shaders/fragment.glsl")) {
     LOG_ERR("shader_load_from_file");
     abort();
   }
@@ -355,9 +452,9 @@ inline void render_target_init(struct render_target *target,
   LOG_INFO("Set up buffers.");
 }
 
-inline void render_set_orthographic_view(struct render_target *target,
-                                         const float screen_width,
-                                         const float screen_height) {
+inline void RenderSetOrthographicView(struct render_target *target,
+                                      const float screen_width,
+                                      const float screen_height) {
   const float a = 2.0 / screen_width;
   const float b = 2.0 / screen_height;
   const float orth_proj[4 * 4] = {
@@ -370,10 +467,10 @@ inline void render_set_orthographic_view(struct render_target *target,
                      1, GL_FALSE, orth_proj);
 }
 
-static inline void render_texture_quad(const struct render_target *target,
-                                       const rect_t rect,
-                                       const uint32_t texture_handle,
-                                       const RGBd_t color) {
+static inline void RenderTextureQuad(const struct render_target *target,
+                                     const rect_t rect,
+                                     const uint32_t texture_handle,
+                                     const RGBd_t color) {
   // Create two triangles to render a rectangle bounding the bitmap
   float xp = rect.x;
   float yp = rect.y - rect.h;
@@ -399,40 +496,40 @@ static inline void render_texture_quad(const struct render_target *target,
   glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-inline void render_background(const struct render_target *target, const float x,
-                              const float y, const RGBd_t color) {
-  render_texture_quad(target,
-                      (rect_t){
-                          .x = x,
-                          .y = y + (target->face->size->metrics.ascender >> 6),
-                          .w = target->cell_wd,
-                          .h = target->cell_ht,
-                      },
-                      target->bg_texture_handle, color);
+inline void RenderBackground(const struct render_target *target, const float x,
+                             const float y, const RGBd_t color) {
+  RenderTextureQuad(target,
+                    (rect_t){
+                        .x = x,
+                        .y = y + (target->face->size->metrics.ascender >> 6),
+                        .w = target->cell_wd,
+                        .h = target->cell_ht,
+                    },
+                    target->bg_texture_handle, color);
 }
 
-inline uint32_t render_glyph(const struct render_target *target,
-                             const uint32_t codept, const float x,
-                             const float y, const RGBd_t color) {
+inline uint32_t RenderGlyph(const struct render_target *target,
+                            const uint32_t codept, const float x, const float y,
+                            const RGBd_t color) {
 
   struct glyph gp;
-  fetch_glyph(&gp, target->face, codept);
-  render_texture_quad(target,
-                      (rect_t){
-                          .x = x + gp.bearing_x,
-                          .y = y + gp.bearing_y,
-                          .w = gp.width,
-                          .h = gp.height,
-                      },
-                      gp.texture_handle, color);
+  FetchGlyph(&gp, target->face, codept);
+  RenderTextureQuad(target,
+                    (rect_t){
+                        .x = x + gp.bearing_x,
+                        .y = y + gp.bearing_y,
+                        .w = gp.width,
+                        .h = gp.height,
+                    },
+                    gp.texture_handle, color);
   return gp.advance_x;
 }
 
-inline void render_text(const struct render_target *grp, const char *text,
-                        float x, const float y, const RGBd_t color) {
+inline void RenderText(const struct render_target *grp, const char *text,
+                       float x, const float y, const RGBd_t color) {
   int len = strlen(text);
   for (int i = 0; i < len; i++) {
-    uint32_t advance = render_glyph(grp, text[i], x, y, color);
+    uint32_t advance = RenderGlyph(grp, text[i], x, y, color);
     x += (advance >> 6);
   }
 }
