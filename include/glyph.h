@@ -6,7 +6,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-#include "base.h"
+#include "util.h"
 
 struct render_target {
   FT_Face face;

@@ -49,68 +49,67 @@ struct glyph_cache {
   struct glyph_cache_entry *list;
   struct glyph_cache_entry nil;
 
-} g_lru_glyph_cache = {};
+} g_glyph_cache = {};
 
 inline void glyph_cache_init(uint32_t capacity) {
 
-  g_lru_glyph_cache.capacity = capacity;
+  g_glyph_cache.capacity = capacity;
 
-  g_lru_glyph_cache.num_hits = 0;
-  g_lru_glyph_cache.num_lookups = 0;
+  g_glyph_cache.num_hits = 0;
+  g_glyph_cache.num_lookups = 0;
 
   size_t min_size = 2 * capacity;
-  g_lru_glyph_cache.table_bits = 1;
+  g_glyph_cache.table_bits = 1;
   while (min_size >>= 1)
-    ++g_lru_glyph_cache.table_bits;
+    ++g_glyph_cache.table_bits;
 
-  g_lru_glyph_cache.table_size = 1 << g_lru_glyph_cache.table_bits;
-  assert(g_lru_glyph_cache.table_size > min_size);
+  g_glyph_cache.table_size = 1 << g_glyph_cache.table_bits;
+  assert(g_glyph_cache.table_size > min_size);
 
   size_t table_bytes =
-      g_lru_glyph_cache.table_size * sizeof(struct glyph_cache_entry *);
-  g_lru_glyph_cache.table = malloc_chk(table_bytes);
-  memset(g_lru_glyph_cache.table, 0, table_bytes);
+      g_glyph_cache.table_size * sizeof(struct glyph_cache_entry *);
+  g_glyph_cache.table = malloc_chk(table_bytes);
+  memset(g_glyph_cache.table, 0, table_bytes);
 
-  g_lru_glyph_cache.num_entries = 0;
-  g_lru_glyph_cache.list =
-      malloc_chk(capacity * sizeof(struct glyph_cache_entry));
+  g_glyph_cache.num_entries = 0;
+  g_glyph_cache.list = malloc_chk(capacity * sizeof(struct glyph_cache_entry));
 
-  g_lru_glyph_cache.nil = (struct glyph_cache_entry){};
-  g_lru_glyph_cache.nil.next = &g_lru_glyph_cache.nil;
-  g_lru_glyph_cache.nil.prev = &g_lru_glyph_cache.nil;
+  g_glyph_cache.nil = (struct glyph_cache_entry){};
+  g_glyph_cache.nil.next = &g_glyph_cache.nil;
+  g_glyph_cache.nil.prev = &g_glyph_cache.nil;
 }
 
 inline void glyph_cache_free() {
-  free(g_lru_glyph_cache.table);
-  free(g_lru_glyph_cache.list);
+  free(g_glyph_cache.table);
+  free(g_glyph_cache.list);
 }
 
 inline double glyph_cache_get_hit_ratio() {
 
-  if (g_lru_glyph_cache.num_lookups == 0)
+  if (g_glyph_cache.num_lookups == 0)
     return 1;
-  return (double)g_lru_glyph_cache.num_hits / g_lru_glyph_cache.num_lookups;
+  return (double)g_glyph_cache.num_hits / g_glyph_cache.num_lookups;
 }
 
 static inline uint32_t hash_codept(uint32_t key) {
-  key ^= key >> (32 - g_lru_glyph_cache.table_bits);
-  return (0x9e3779b9 * key) >> (32 - g_lru_glyph_cache.table_bits);
+  key ^= key >> (32 - g_glyph_cache.table_bits);
+  return (0x9e3779b9 * key) >> (32 - g_glyph_cache.table_bits);
 }
 
 static inline int64_t table_get_slot(uint32_t key) {
 
-  uint32_t slot = hash_codept(key) % g_lru_glyph_cache.table_size;
-  struct glyph_cache_entry *node = g_lru_glyph_cache.table[slot];
+  uint32_t slot = hash_codept(key) % g_glyph_cache.table_size;
+  struct glyph_cache_entry *node = g_glyph_cache.table[slot];
 
   while (node != NULL) {
 
     if (node->gp.codept == key)
       break;
 
-    if (slot + 1 >= g_lru_glyph_cache.table_size)
+    if (slot + 1 >= g_glyph_cache.table_size)
       return -1;
 
-    node = g_lru_glyph_cache.table[++slot];
+    node = g_glyph_cache.table[++slot];
   }
 
   return slot;
@@ -124,26 +123,25 @@ static inline void table_remove(uint32_t key) {
 
   while (1) {
 
-    g_lru_glyph_cache.table[slot] = NULL;
+    g_glyph_cache.table[slot] = NULL;
     int64_t next_slot = slot;
 
     struct glyph_cache_entry *next_entry;
     int32_t prev_slot_probe, next_slot_probe;
     do {
 
-      next_slot = (next_slot + 1) % g_lru_glyph_cache.table_size;
-      next_entry = g_lru_glyph_cache.table[next_slot];
+      next_slot = (next_slot + 1) % g_glyph_cache.table_size;
+      next_entry = g_glyph_cache.table[next_slot];
       if (next_entry == NULL)
         return;
 
       uint32_t next_slot_key = hash_codept(next_entry->gp.codept);
-      prev_slot_probe = (slot - next_slot_key) % g_lru_glyph_cache.table_size;
-      next_slot_probe =
-          (next_slot - next_slot_key) % g_lru_glyph_cache.table_size;
+      prev_slot_probe = (slot - next_slot_key) % g_glyph_cache.table_size;
+      next_slot_probe = (next_slot - next_slot_key) % g_glyph_cache.table_size;
 
     } while (prev_slot_probe >= next_slot_probe);
 
-    g_lru_glyph_cache.table[slot] = next_entry;
+    g_glyph_cache.table[slot] = next_entry;
     slot = next_slot;
   }
 }
@@ -167,20 +165,20 @@ static inline void glyph_cache_list_remove(struct glyph_cache_entry *node) {
 
 static struct glyph *glyph_cache_get(uint32_t codept) {
 
-  ++g_lru_glyph_cache.num_lookups;
+  ++g_glyph_cache.num_lookups;
 
   int64_t slot = table_get_slot(codept);
   if (slot < 0)
     return NULL;
 
-  struct glyph_cache_entry *node = g_lru_glyph_cache.table[slot];
+  struct glyph_cache_entry *node = g_glyph_cache.table[slot];
   if (node == NULL)
     return NULL;
 
-  ++g_lru_glyph_cache.num_hits;
+  ++g_glyph_cache.num_hits;
 
   glyph_cache_list_remove(node);
-  glyph_cache_list_insert_after(&g_lru_glyph_cache.nil, node);
+  glyph_cache_list_insert_after(&g_glyph_cache.nil, node);
 
   return &node->gp;
 }
@@ -193,35 +191,35 @@ static void glyph_cache_put(uint32_t codept, struct glyph *gp) {
     abort();
   }
 
-  struct glyph_cache_entry *node = g_lru_glyph_cache.table[slot];
+  struct glyph_cache_entry *node = g_glyph_cache.table[slot];
 
   if (node != NULL) {
 
     node->gp = *gp;
     glyph_cache_list_remove(node);
-    glyph_cache_list_insert_after(&g_lru_glyph_cache.nil, node);
+    glyph_cache_list_insert_after(&g_glyph_cache.nil, node);
 
     return;
   }
 
-  int next_idx = g_lru_glyph_cache.num_entries;
-  if (g_lru_glyph_cache.num_entries >= g_lru_glyph_cache.capacity) {
+  int next_idx = g_glyph_cache.num_entries;
+  if (g_glyph_cache.num_entries >= g_glyph_cache.capacity) {
 
-    struct glyph_cache_entry *lru_node = g_lru_glyph_cache.nil.prev;
+    struct glyph_cache_entry *lru_node = g_glyph_cache.nil.prev;
     next_idx = lru_node->idx;
 
     glyph_cache_list_remove(lru_node);
     table_remove(lru_node->gp.codept);
 
-    --g_lru_glyph_cache.num_entries;
+    --g_glyph_cache.num_entries;
   }
 
-  struct glyph_cache_entry *next_node = &g_lru_glyph_cache.list[next_idx];
+  struct glyph_cache_entry *next_node = &g_glyph_cache.list[next_idx];
 
   next_node->gp = *gp;
   next_node->idx = next_idx;
 
-  glyph_cache_list_insert_after(&g_lru_glyph_cache.nil, next_node);
+  glyph_cache_list_insert_after(&g_glyph_cache.nil, next_node);
 
   slot = table_get_slot(codept);
   if (slot < 0) {
@@ -229,9 +227,9 @@ static void glyph_cache_put(uint32_t codept, struct glyph *gp) {
     abort();
   }
 
-  g_lru_glyph_cache.table[slot] = next_node;
+  g_glyph_cache.table[slot] = next_node;
 
-  ++g_lru_glyph_cache.num_entries;
+  ++g_glyph_cache.num_entries;
 }
 
 static inline void bake_glyph_texture(uint32_t texture_handle, int width,

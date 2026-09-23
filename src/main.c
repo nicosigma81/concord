@@ -8,22 +8,7 @@
 #include <unistd.h>
 
 #include "application.h"
-#include "base.h"
 #include "logging.h"
-
-/* ----- CLI ----- */
-void print_args(const int argc, const char *argv[]) {
-  string_t args[argc];
-  for (int i = 0; i < argc; i++) {
-    string_from_cstr(&args[i], argv[i]);
-  }
-
-  for (int i = 0; i < argc; i++) {
-    printf("%s, ", args[i].bytes);
-    string_free(&args[i]);
-  }
-  printf("\n");
-}
 
 /* Utilities for obtaining a connection to the pty master device, and forking
  * a child process to run a shell controlled by the slave device.
@@ -221,8 +206,7 @@ static inline void config_add_font(struct config *conf, int size, char *path) {
 
 int main(const int argc, const char *argv[]) {
 
-  // Handle CLI arguments
-  print_args(argc, argv);
+  // TODO: Handle CLI arguments
 
   struct config conf = {
       .horizontal_resolution = 1920,

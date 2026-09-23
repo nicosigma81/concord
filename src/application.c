@@ -17,7 +17,6 @@
 #include "glyph.h"
 #include "input_buffer.h"
 
-#include "base.h"
 #include "logging.h"
 #include "util.h"
 
@@ -337,6 +336,8 @@ static inline void draw_debug_info(struct application *app,
                                    const struct render_target *render_target,
                                    const double frame_time,
                                    const double ms_elapsed) {
+
+  // TODO: De-duplicate this
   char txt[12];
   snprintf(txt, 12, "%.0f mspf", ms_elapsed);
   float text_x = app->win_width - render_target->cell_wd * strlen(txt) -
