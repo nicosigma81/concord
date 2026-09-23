@@ -82,16 +82,19 @@ inline void InputBufferSetCursorPos(struct input_buffer *ibuf, int row,
                                     int col) {
   if (row < 0)
     row = 0;
-  if (row > ibuf->nrows)
-    row = ibuf->nrows;
+  if (row >= ibuf->nrows)
+    row = ibuf->nrows - 1;
 
   if (col < 0)
     col = 0;
-  if (col > ibuf->ncols)
-    col = ibuf->ncols;
+  if (col >= ibuf->ncols)
+    col = ibuf->ncols - 1;
 
   ibuf->crow = row;
   ibuf->ccol = col;
+
+  LOG_MESSAGE(LOG_DEBUG, "Input buffer: Cursor moved to (%d,%d)", ibuf->ccol,
+              ibuf->crow);
 }
 
 inline void InputBufferMoveCursorBack(struct input_buffer *ibuf) {

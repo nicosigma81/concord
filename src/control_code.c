@@ -360,6 +360,7 @@ void HandleControlCode(struct input_buffer *ibuf, struct control_code *cc) {
   switch (cc->c0_code) {
   case C0_CONTROL_BEL:
     LOG_ERR("Bell not implemented.");
+    break;
   case C0_CONTROL_BS:
     InputBufferMoveCursorBack(ibuf);
     break;
