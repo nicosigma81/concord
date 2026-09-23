@@ -29,7 +29,9 @@ struct application {
   int mfd;
   size_t sln_len;
   char sl_name[MAX_SL_NAME_LEN];
-  pid_t shell_pid;
+
+  pid_t child_pid;
+  const char *prog;
 };
 
 struct config {
@@ -38,6 +40,7 @@ struct config {
   int vertical_resolution;
   int font_sizes[MAX_FONT_NUMBER];
   char *font_paths[MAX_FONT_NUMBER];
+  const char *program_path;
 };
 
 void application_init(struct application *app, const struct config *conf);

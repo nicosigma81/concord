@@ -497,7 +497,7 @@ inline int handle_control_code(struct input_buffer *ibuf, const char *buf,
     input_buffer_move_cursor_back(ibuf);
     break;
   case C0_CONTROL_HT:
-    input_buffer_next_tab(ibuf);
+    LOG_ERR("Tab not implemented.");
     break;
   case C0_CONTROL_LF:
     input_buffer_linefeed(ibuf);

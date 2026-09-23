@@ -9,12 +9,7 @@
 #define HASH_TABLE_MIN_LOAD 0.12
 #define HASH_TABLE_MAX_LOAD 0.5
 
-// TODO: Consider using Zorbist hashing here
-//
-// Also, in order for universal hash function guarantees to apply, surely we
-// should be randomizing the hash function each time we initialize the table
-// right...
-
+// TODO: Consider using Tabulation hashing here
 // Fibonacci hash
 static inline uint32_t hash_uint32(uint32_t key, const int size_exp) {
   key ^= key >> (32 - size_exp);
@@ -139,6 +134,7 @@ inline uint32_t ht_get(const struct uint32_hash_table *ht, const uint32_t key,
   return 0;
 }
 
+// FIXME: This is not correct
 inline int ht_remove(struct uint32_hash_table *ht, const uint32_t key) {
 
   uint32_t idx = hash_uint32(key, ht->table_size_exp);

@@ -24,10 +24,6 @@
 // TODO: Get some better color processing
 // TODO: Replace aborts with better error handling
 
-#define WHITE ((RGBd_t){.r = 1.0f, .g = 1.0f, .b = 1.0f})
-#define BLACK ((RGBd_t){.r = 0.0f, .g = 0.0f, .b = 0.0f})
-#define BLUE ((RGBd_t){.r = 0.0f, .g = 0.0f, .b = 1.0f})
-
 static inline int font_set_size(FT_Face face, const uint32_t font_size,
                                 const float xscale, const float yscale) {
 
@@ -128,6 +124,7 @@ void application_init(struct application *app, const struct config *conf) {
   app->blink_duration = conf->cursor_blink_duration;
   app->win_width = conf->horizontal_resolution;
   app->win_height = conf->vertical_resolution;
+  app->prog = conf->program_path;
 
   // ----- Initialize FreeType2 -----
   if (FT_Init_FreeType(&app->ft_library) != 0) {
@@ -223,7 +220,7 @@ void application_free(struct application *app) {
 
 static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
 
-  // FIXME: This currently assumes that any escape sequences fit in the buffer
+  // NOTE: This currently assumes that any escape sequences fit in the buffer
   // we allocate here. This may require changing the "handle_control_code"
   // functionality to modally work one character at a time (like it is supposed
   // to).
@@ -231,9 +228,11 @@ static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
   size_t bufsz = 1024;
   char *buf = malloc_chk(bufsz);
 
-  ssize_t bytes_read;
-  if ((bytes_read = read(fd, buf, bufsz)) <= 0) {
-    return -1;
+  ssize_t bytes_read = read(fd, buf, bufsz);
+  if (bytes_read < 0) {
+    LOG_ERR("Cannot read input");
+    free(buf);
+    return 0;
   }
 
   int i = 0;
@@ -268,8 +267,8 @@ static inline void poll_pty_input(struct application *app) {
 
   struct pollfd pollfds[1] = {
       (struct pollfd){
-          .fd = app->mfd,             //
-          .events = POLLIN | POLLERR, //
+          .fd = app->mfd,
+          .events = POLLIN | POLLERR,
       },
   };
   if (poll(pollfds, 1, 0) > 0) {
@@ -284,9 +283,8 @@ static inline void poll_pty_input(struct application *app) {
 }
 
 static inline int poll_has_child_exited(struct application *app) {
-  int shell_proc_status;
-  return (app->shell_pid ==
-          waitpid(app->shell_pid, &shell_proc_status, WNOHANG));
+  int proc_status;
+  return (app->child_pid == waitpid(app->child_pid, &proc_status, WNOHANG));
 }
 
 static inline void draw_screen(struct application *app,
@@ -356,7 +354,7 @@ void application_run_main(struct application *app) {
   // NOTE: What the default swap interval (how many monitor refreshes glfw
   // should wait before swapping the buffers) depends on the platform. On
   // linux, it seems to be 1 by default (i.e. vsync enabled by default).
-  glfwSwapInterval(0);
+  glfwSwapInterval(1);
 
   double prev_frame_time = 0;
   LOG_INFO("Starting main loop.");
@@ -366,6 +364,14 @@ void application_run_main(struct application *app) {
     double frame_time = glfwGetTime();
     double ms_elapsed = 1000 * (frame_time - prev_frame_time);
     prev_frame_time = frame_time;
+
+    // Poll system to see if the child process running
+    // the shell has exited
+    if (poll_has_child_exited(app)) {
+      // If it has, close the window
+      LOG_INFO("Closing GLFW window...");
+      glfwSetWindowShouldClose(app->window, GLFW_TRUE);
+    }
 
     // Poll master pseudoterminal device for possibility of IO
     // TODO: Create an integrated event system that can handle both this
@@ -379,10 +385,6 @@ void application_run_main(struct application *app) {
     glfwGetFramebufferSize(app->window, &width, &height);
     render_set_orthographic_view(&active_font_render_target, width, height);
 
-    // Poll for window / input events
-    // TODO: Is this in the right order?
-    glfwPollEvents();
-
     // Draw the input buffer to the screen
     glViewport(0, 0, width, height);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -391,15 +393,8 @@ void application_run_main(struct application *app) {
     draw_screen(app, &active_font_render_target, BLACK, WHITE);
     draw_debug_info(app, &active_font_render_target, frame_time, ms_elapsed);
 
+    glfwPollEvents();
     glfwSwapBuffers(app->window);
-
-    // Poll system to see if the child process running
-    // the shell has exited
-    if (poll_has_child_exited(app)) {
-      // If it has, close the window
-      LOG_INFO("Closing GLFW window...");
-      glfwSetWindowShouldClose(app->window, GLFW_TRUE);
-    }
   }
 
   LOG_INFO("GLFW Window terminated.");

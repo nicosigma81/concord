@@ -7,9 +7,6 @@
 #include "logging.h"
 #include "util.h"
 
-/* ----- Buffer stuff ----- */
-#define TAB_WIDTH 4
-
 inline void input_buf_init(struct input_buffer *ibuf, const int nrows,
                            const int ncols) {
   ibuf->ncols = ncols;
@@ -98,13 +95,6 @@ inline void input_buffer_set_cursor_pos(struct input_buffer *ibuf, int row,
 inline void input_buffer_move_cursor_back(struct input_buffer *ibuf) {
   if (ibuf->ccol > 0) {
     --ibuf->ccol;
-  }
-}
-
-inline void input_buffer_next_tab(struct input_buffer *ibuf) {
-  int next_stop = (ibuf->ccol / TAB_WIDTH) * TAB_WIDTH;
-  if (next_stop < ibuf->ncols) {
-    ibuf->ccol = next_stop;
   }
 }
 

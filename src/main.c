@@ -10,7 +10,6 @@
 #include "application.h"
 #include "base.h"
 #include "logging.h"
-#include "util.h"
 
 /* ----- CLI ----- */
 void print_args(const int argc, const char *argv[]) {
@@ -175,7 +174,7 @@ pid_t pty_fork(int *ms_fd, char *sl_name, size_t sn_size,
   return child_id;
 }
 
-void spawn_shell(struct application *app) {
+void spawn_subproc(struct application *app) {
 
   // Get access to the pty device, fork a child that spawns a shell, and
   // return as the parent.
@@ -194,23 +193,21 @@ void spawn_shell(struct application *app) {
   };
 
   app->sln_len = MAX_SL_NAME_LEN;
-  app->shell_pid = pty_fork(&app->mfd, app->sl_name, app->sln_len,
+  app->child_pid = pty_fork(&app->mfd, app->sl_name, app->sln_len,
                             &termios_init, &sl_winsize);
-  if (app->shell_pid == -1) {
+  if (app->child_pid == -1) {
     LOG_ERR("Cannot spawn shell.");
     abort();
   }
 
-  if (app->shell_pid == 0) {
-    // Open a shell
-    const char *shell = "/bin/sh";
-    // LOG_INFO("Child process execing shell...");
-    execlp(shell, shell, (char *)NULL);
+  // Spawn a subprocess
+  if (app->child_pid == 0) {
+    execlp(app->prog, app->prog, (char *)NULL);
     abort();
   }
 
   // NOTE: Only parent returns from this function
-  LOG_INFO("Shell spawned successfully.");
+  LOG_INFO("Subprocess spawned successfully.");
 }
 
 static int conf_font_no = 0;
@@ -231,6 +228,7 @@ int main(const int argc, const char *argv[]) {
       .horizontal_resolution = 1920,
       .vertical_resolution = 1080,
       .cursor_blink_duration = 750,
+      .program_path = "/bin/sh",
   };
   config_add_font(&conf, 20, "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf");
   config_add_font(&conf, 20, "/usr/share/fonts/TTF/Roboto-Regular.ttf");
@@ -239,7 +237,11 @@ int main(const int argc, const char *argv[]) {
   application_init(&app, &conf);
 
   // Gain access to the pty pair
-  spawn_shell(&app);
+  spawn_subproc(&app);
+
+  // Set non-blocking IO on master device
+  int flags = fcntl(app.mfd, F_GETFL);
+  fcntl(app.mfd, F_SETFL, flags | O_NONBLOCK);
 
   // Run main loop
   application_run_main(&app);
