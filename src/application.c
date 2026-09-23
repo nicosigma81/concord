@@ -229,10 +229,10 @@ static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
   char *buf = malloc_chk(bufsz);
 
   ssize_t bytes_read = read(fd, buf, bufsz);
-  if (bytes_read < 0) {
-    LOG_ERR("Cannot read input");
+  if (bytes_read <= 0) {
+    LOG_ERR("Failed to read input.");
     free(buf);
-    return 0;
+    return -1;
   }
 
   int i = 0;
@@ -240,9 +240,17 @@ static inline int read_bytes(struct input_buffer *ibuf, const int fd) {
     // TODO: Defer handling of these control chars until rendering
     if (iscntrl(buf[i])) {
 
+      struct control_code cc = {};
+      int offset = parse_control_code(&cc, &buf[i], bytes_read - i);
+      if (offset <= 0) {
+        continue;
+      }
+
       LOG_MESSAGE(LOG_DEBUG, "Read control character ^%c.",
                   C0_CARET_NOTATION(buf[i]));
-      i += handle_control_code(ibuf, &buf[i], bytes_read - i);
+
+      handle_control_code(ibuf, &cc);
+      i += offset;
 
     } else {
       LOG_MESSAGE(LOG_DEBUG, "Read character %c.", buf[i]);
