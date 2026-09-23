@@ -1,3 +1,5 @@
+#include <assert.h>
+
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
@@ -5,40 +7,239 @@
 // GLFW include after glad
 
 #include "glyph.h"
-#include "hash_table.h"
 #include "logging.h"
 #include "shader_loader.h"
 #include "util.h"
 
 struct glyph {
+
+  FT_Face face;
+
   uint32_t width;
   uint32_t height;
   int32_t bearing_x;
   int32_t bearing_y;
   uint32_t advance_x;
-  uint32_t texture_handle;
+
   uint32_t codept;
+  uint32_t texture_handle;
+};
+
+struct glyph_cache_entry {
+
+  struct glyph gp;
+
   uint32_t idx;
-  uint32_t next_idx;
-  uint32_t prev_idx;
+  struct glyph_cache_entry *next;
+  struct glyph_cache_entry *prev;
 };
 
-#define GLYPH_CACHE_SIZE 1024
 struct glyph_cache {
-  uint32_t len;
-  uint32_t head;
-  uint32_t tail;
-  struct glyph cache[GLYPH_CACHE_SIZE];
-  struct uint32_hash_table *glyph_table;
-};
 
-static struct glyph_cache g_lru_glyph_cache = {0};
+  uint32_t capacity;
 
-static inline void bake_glyph_texture(uint32_t *texture_handle, uint32_t width,
-                                      uint32_t rows, uint8_t *buffer) {
+  uint32_t num_hits;
+  uint32_t num_lookups;
+
+  int table_bits;
+  size_t table_size;
+  struct glyph_cache_entry **table;
+
+  uint32_t num_entries;
+  struct glyph_cache_entry *list;
+  struct glyph_cache_entry nil;
+
+} g_lru_glyph_cache = {};
+
+inline void glyph_cache_init(uint32_t capacity) {
+
+  g_lru_glyph_cache.capacity = capacity;
+
+  g_lru_glyph_cache.num_hits = 0;
+  g_lru_glyph_cache.num_lookups = 0;
+
+  size_t min_size = 2 * capacity;
+  g_lru_glyph_cache.table_bits = 1;
+  while (min_size >>= 1)
+    ++g_lru_glyph_cache.table_bits;
+
+  g_lru_glyph_cache.table_size = 1 << g_lru_glyph_cache.table_bits;
+  assert(g_lru_glyph_cache.table_size > min_size);
+
+  size_t table_bytes =
+      g_lru_glyph_cache.table_size * sizeof(struct glyph_cache_entry *);
+  g_lru_glyph_cache.table = malloc_chk(table_bytes);
+  memset(g_lru_glyph_cache.table, 0, table_bytes);
+
+  g_lru_glyph_cache.num_entries = 0;
+  g_lru_glyph_cache.list =
+      malloc_chk(capacity * sizeof(struct glyph_cache_entry));
+
+  g_lru_glyph_cache.nil = (struct glyph_cache_entry){};
+  g_lru_glyph_cache.nil.next = &g_lru_glyph_cache.nil;
+  g_lru_glyph_cache.nil.prev = &g_lru_glyph_cache.nil;
+}
+
+inline void glyph_cache_free() {
+  free(g_lru_glyph_cache.table);
+  free(g_lru_glyph_cache.list);
+}
+
+inline double glyph_cache_get_hit_ratio() {
+
+  if (g_lru_glyph_cache.num_lookups == 0)
+    return 1;
+  return (double)g_lru_glyph_cache.num_hits / g_lru_glyph_cache.num_lookups;
+}
+
+static inline uint32_t hash_codept(uint32_t key) {
+  key ^= key >> (32 - g_lru_glyph_cache.table_bits);
+  return (0x9e3779b9 * key) >> (32 - g_lru_glyph_cache.table_bits);
+}
+
+static inline int64_t table_get_slot(uint32_t key) {
+
+  uint32_t slot = hash_codept(key) % g_lru_glyph_cache.table_size;
+  struct glyph_cache_entry *node = g_lru_glyph_cache.table[slot];
+
+  while (node != NULL) {
+
+    if (node->gp.codept == key)
+      break;
+
+    if (slot + 1 >= g_lru_glyph_cache.table_size)
+      return -1;
+
+    node = g_lru_glyph_cache.table[++slot];
+  }
+
+  return slot;
+}
+
+static inline void table_remove(uint32_t key) {
+
+  int64_t slot = table_get_slot(key);
+  if (slot <= 0)
+    return;
+
+  while (1) {
+
+    g_lru_glyph_cache.table[slot] = NULL;
+    int64_t next_slot = slot;
+
+    struct glyph_cache_entry *next_entry;
+    int32_t prev_slot_probe, next_slot_probe;
+    do {
+
+      next_slot = (next_slot + 1) % g_lru_glyph_cache.table_size;
+      next_entry = g_lru_glyph_cache.table[next_slot];
+      if (next_entry == NULL)
+        return;
+
+      uint32_t next_slot_key = hash_codept(next_entry->gp.codept);
+      prev_slot_probe = (slot - next_slot_key) % g_lru_glyph_cache.table_size;
+      next_slot_probe =
+          (next_slot - next_slot_key) % g_lru_glyph_cache.table_size;
+
+    } while (prev_slot_probe >= next_slot_probe);
+
+    g_lru_glyph_cache.table[slot] = next_entry;
+    slot = next_slot;
+  }
+}
+
+static inline void
+glyph_cache_list_insert_after(struct glyph_cache_entry *node,
+                              struct glyph_cache_entry *new_node) {
+
+  new_node->next = node->next;
+  node->next = new_node;
+
+  new_node->prev = node;
+  new_node->next->prev = new_node;
+}
+
+static inline void glyph_cache_list_remove(struct glyph_cache_entry *node) {
+
+  node->prev->next = node->next;
+  node->next->prev = node->prev;
+}
+
+static struct glyph *glyph_cache_get(uint32_t codept) {
+
+  ++g_lru_glyph_cache.num_lookups;
+
+  int64_t slot = table_get_slot(codept);
+  if (slot < 0)
+    return NULL;
+
+  struct glyph_cache_entry *node = g_lru_glyph_cache.table[slot];
+  if (node == NULL)
+    return NULL;
+
+  ++g_lru_glyph_cache.num_hits;
+
+  glyph_cache_list_remove(node);
+  glyph_cache_list_insert_after(&g_lru_glyph_cache.nil, node);
+
+  return &node->gp;
+}
+
+static void glyph_cache_put(uint32_t codept, struct glyph *gp) {
+
+  int64_t slot = table_get_slot(codept);
+  if (slot < 0) {
+    LOG_ERR("Glyph cache table size exceeded!\n");
+    abort();
+  }
+
+  struct glyph_cache_entry *node = g_lru_glyph_cache.table[slot];
+
+  if (node != NULL) {
+
+    node->gp = *gp;
+    glyph_cache_list_remove(node);
+    glyph_cache_list_insert_after(&g_lru_glyph_cache.nil, node);
+
+    return;
+  }
+
+  int next_idx = g_lru_glyph_cache.num_entries;
+  if (g_lru_glyph_cache.num_entries >= g_lru_glyph_cache.capacity) {
+
+    struct glyph_cache_entry *lru_node = g_lru_glyph_cache.nil.prev;
+    next_idx = lru_node->idx;
+
+    glyph_cache_list_remove(lru_node);
+    table_remove(lru_node->gp.codept);
+
+    --g_lru_glyph_cache.num_entries;
+  }
+
+  struct glyph_cache_entry *next_node = &g_lru_glyph_cache.list[next_idx];
+
+  next_node->gp = *gp;
+  next_node->idx = next_idx;
+
+  glyph_cache_list_insert_after(&g_lru_glyph_cache.nil, next_node);
+
+  slot = table_get_slot(codept);
+  if (slot < 0) {
+    LOG_ERR("Glyph cache table size exceeded!\n");
+    abort();
+  }
+
+  g_lru_glyph_cache.table[slot] = next_node;
+
+  ++g_lru_glyph_cache.num_entries;
+}
+
+static inline void bake_glyph_texture(uint32_t texture_handle, int width,
+                                      int height, uint8_t *buffer) {
+
   glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-  glBindTexture(GL_TEXTURE_2D, *texture_handle);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, width, rows, 0, GL_RED,
+  glBindTexture(GL_TEXTURE_2D, texture_handle);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RED, width, height, 0, GL_RED,
                GL_UNSIGNED_BYTE, buffer);
 
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -59,8 +260,7 @@ static int rasterize_font_glyph(struct glyph *gp, FT_UInt *prev_glyph,
 
   uint32_t advx = face->glyph->advance.x;
 
-  // NOTE: We dont need kerning because we are making a terminal emulator in
-  // which it only makes sense to render monospaced... DOH
+  // NOTE: We dont need kerning because we are only rendering monospaced font.
 #if 0
   if (prev_glyph != NULL) {
     if (FT_HAS_KERNING(face) && *prev_glyph && glyph_id) {
@@ -80,146 +280,40 @@ static int rasterize_font_glyph(struct glyph *gp, FT_UInt *prev_glyph,
 #endif
 
   *gp = (struct glyph){
+      .face = face,
+
       .width = face->glyph->bitmap.width,
       .height = face->glyph->bitmap.rows,
       .bearing_x = face->glyph->bitmap_left,
       .bearing_y = face->glyph->bitmap_top,
       .advance_x = advx,
+
       .codept = codept,
   };
 
   glGenTextures(1, &gp->texture_handle);
-  bake_glyph_texture(&gp->texture_handle, face->glyph->bitmap.width,
-                     face->glyph->bitmap.rows, face->glyph->bitmap.buffer);
+  bake_glyph_texture(gp->texture_handle, gp->width, gp->height,
+                     face->glyph->bitmap.buffer);
+
   return 0;
 }
 
-inline void glyph_cache_init() {
-  g_lru_glyph_cache.len = 0;
-  g_lru_glyph_cache.head = -1;
-  g_lru_glyph_cache.tail = -1;
-
-  g_lru_glyph_cache.glyph_table = malloc_chk(sizeof(struct uint32_hash_table));
-  ht_init(g_lru_glyph_cache.glyph_table);
-}
-
-inline void glyph_cache_free() {
-  ht_free(g_lru_glyph_cache.glyph_table);
-  free(g_lru_glyph_cache.glyph_table);
-}
-
-static inline struct glyph *_glyph_cache_get_head() {
-  return &g_lru_glyph_cache.cache[g_lru_glyph_cache.head];
-}
-
-static inline struct glyph *_glyph_cache_get_tail() {
-  return &g_lru_glyph_cache.cache[g_lru_glyph_cache.tail];
-}
-
-static inline uint32_t _glyph_cache_get_next(const uint32_t idx) {
-  return g_lru_glyph_cache.cache[idx].next_idx;
-}
-
-static inline uint32_t _glyph_cache_get_prev(const uint32_t idx) {
-  return g_lru_glyph_cache.cache[idx].prev_idx;
-}
-
-static inline void _glyph_cache_set_next(const uint32_t idx,
-                                         const uint32_t val) {
-  g_lru_glyph_cache.cache[idx].next_idx = val;
-}
-
-static inline void _glyph_cache_set_prev(const uint32_t idx,
-                                         const uint32_t val) {
-  g_lru_glyph_cache.cache[idx].prev_idx = val;
-}
-
-static inline void _glyph_append_head(struct glyph *node) {
-
-  node->prev_idx = -1;
-  if (g_lru_glyph_cache.head == -1) {
-    g_lru_glyph_cache.head = node->idx;
-    g_lru_glyph_cache.tail = node->idx;
-    node->next_idx = -1;
-    return;
-  }
-
-  node->next_idx = g_lru_glyph_cache.head;
-  _glyph_cache_set_prev(g_lru_glyph_cache.head, node->idx);
-  g_lru_glyph_cache.head = node->idx;
-
-  if (g_lru_glyph_cache.tail == node->next_idx) {
-    _glyph_cache_set_prev(g_lru_glyph_cache.tail, node->idx);
-  }
-}
-
-static inline void _glyph_remove(struct glyph *node) {
-  uint32_t gp_prev = node->prev_idx;
-  if (node->prev_idx != -1) {
-    _glyph_cache_set_next(node->prev_idx, node->next_idx);
-  }
-  if (node->next_idx != -1) {
-    _glyph_cache_set_prev(node->next_idx, gp_prev);
-  }
-}
-
-static inline void glyph_cache_insert(const uint32_t codept,
-                                      struct glyph *node) {
-  if (g_lru_glyph_cache.len < GLYPH_CACHE_SIZE - 1) {
-
-    g_lru_glyph_cache.cache[g_lru_glyph_cache.len] = *node;
-    node->idx = g_lru_glyph_cache.len;
-
-    _glyph_append_head(node);
-    if (ht_set(g_lru_glyph_cache.glyph_table, codept, node->idx) == -1) {
-      LOG_ERR("Cannot insert glyph into table.\n");
-    }
-    g_lru_glyph_cache.len++;
-    return;
-  }
-
-  // If there is no space, we must evict the least recently used element
-  LOG_DBG("Evicting LRU glyph...");
-  struct glyph tail = *_glyph_cache_get_tail();
-  *_glyph_cache_get_tail() = *node;
-
-  node->idx = tail.idx;
-  _glyph_append_head(node);
-
-  _glyph_cache_set_next(tail.prev_idx, -1);
-  g_lru_glyph_cache.tail = tail.prev_idx;
-
-  if (ht_set(g_lru_glyph_cache.glyph_table, codept, node->idx) == -1) {
-    LOG_ERR("Cannot insert glyph into table.\n");
-  }
-
-  glDeleteTextures(1, &tail.texture_handle);
-}
-
-static inline int glyph_cache_get(struct glyph *gp, const FT_Face face,
-                                  const uint32_t codept) {
-  int found = 0;
-  uint32_t idx = ht_get(g_lru_glyph_cache.glyph_table, codept, &found);
-  if (!found || g_lru_glyph_cache.cache[idx].codept != codept) {
-    return -1;
-  }
-
-  *gp = g_lru_glyph_cache.cache[idx];
-  if (gp != _glyph_cache_get_head()) {
-    _glyph_remove(gp);
-    _glyph_append_head(gp);
-  }
-  return 0;
-}
-
-static inline void fetch_glyph(struct glyph *gp, const FT_Face face,
+static inline void fetch_glyph(struct glyph *gp, FT_Face face,
                                const uint32_t codept) {
-  if (glyph_cache_get(gp, face, codept) == -1) {
+
+  struct glyph *cached_gp = glyph_cache_get(codept);
+  if (cached_gp == NULL) {
+
+    *gp = (struct glyph){};
     if (rasterize_font_glyph(gp, NULL, face, codept) == -1) {
-      LOG_ERR("fetch_glyph");
+      LOG_ERR("Cannot rasterize glyph.\n");
     }
-    glyph_cache_insert(codept, gp);
+
+    glyph_cache_put(codept, gp);
+    return;
   }
+
+  *gp = *cached_gp;
 }
 
 inline void render_target_init(struct render_target *target,
@@ -236,7 +330,7 @@ inline void render_target_init(struct render_target *target,
   uint8_t *tbuf = malloc_chk(tbuf_sz);
   memset(tbuf, 255, tbuf_sz);
   glGenTextures(1, &target->bg_texture_handle);
-  bake_glyph_texture(&target->bg_texture_handle, width, height, tbuf);
+  bake_glyph_texture(target->bg_texture_handle, width, height, tbuf);
   free(tbuf);
 
   // Load shaders
@@ -261,8 +355,6 @@ inline void render_target_init(struct render_target *target,
   glBindBuffer(GL_ARRAY_BUFFER, 0);
   glBindVertexArray(0);
   LOG_INFO("Set up buffers.");
-
-  // Set orthographic view
 }
 
 inline void render_set_orthographic_view(struct render_target *target,
@@ -324,6 +416,7 @@ inline void render_background(const struct render_target *target, const float x,
 inline uint32_t render_glyph(const struct render_target *target,
                              const uint32_t codept, const float x,
                              const float y, const RGBd_t color) {
+
   struct glyph gp;
   fetch_glyph(&gp, target->face, codept);
   render_texture_quad(target,

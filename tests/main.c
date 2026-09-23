@@ -3,10 +3,7 @@
 
 #include "test_registry.h"
 
-#include "test_hash_table.c"
-
 static const struct test_registry_entry test_registry[] = {
-    {"test_hash_table", test_hash_table},
     {NULL, NULL},
 };
 

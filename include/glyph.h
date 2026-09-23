@@ -18,8 +18,10 @@ struct render_target {
   uint32_t bg_texture_handle;
 };
 
-void glyph_cache_init();
+void glyph_cache_init(uint32_t capacity);
 void glyph_cache_free();
+
+double glyph_cache_get_hit_ratio();
 
 void render_target_init(struct render_target *target, const FT_Face face);
 void render_set_orthographic_view(struct render_target *target,

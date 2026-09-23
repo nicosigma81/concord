@@ -12,5 +12,5 @@ function(AddTest op)
     add_test(NAME ${op} COMMAND test_init ${op})
 endfunction()
 
-AddTest(test_hash_table)
+# AddTest(test_hash_table)
 

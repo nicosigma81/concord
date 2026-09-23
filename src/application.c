@@ -185,7 +185,7 @@ void application_init(struct application *app, const struct config *conf) {
   input_buf_init(&app->ibuf, nrows, ncols);
 
   // ------ Initialize glyph cache ------
-  glyph_cache_init();
+  glyph_cache_init(1024);
   LOG_INFO("Initialized glyph cache.");
 
   // ----- Initialize OpenGL Loader -----
@@ -298,6 +298,7 @@ static inline int poll_has_child_exited(struct application *app) {
 static inline void draw_screen(struct application *app,
                                const struct render_target *render_target,
                                const RGBd_t bg_color, const RGBd_t text_color) {
+
   float xpos = 0;
   float ypos = app->win_height;
   for (int row = 0; row < app->ibuf.nrows; row++) {
@@ -336,17 +337,23 @@ static inline void draw_debug_info(struct application *app,
                                    const struct render_target *render_target,
                                    const double frame_time,
                                    const double ms_elapsed) {
-  char txt[10];
-  snprintf(txt, 10, "%.0fmspf", ms_elapsed);
+  char txt[12];
+  snprintf(txt, 12, "%.0f mspf", ms_elapsed);
   float text_x = app->win_width - render_target->cell_wd * strlen(txt) -
                  render_target->cell_ht;
   float text_y = app->win_height - render_target->cell_ht;
   render_text(render_target, txt, text_x, text_y, BLUE);
 
-  snprintf(txt, 10, "%.0ffps", 1000 / ms_elapsed);
+  snprintf(txt, 12, "%.0f fps", 1000 / ms_elapsed);
   text_x = app->win_width - render_target->cell_wd * strlen(txt) -
            render_target->cell_ht;
   text_y = app->win_height - 2 * render_target->cell_ht;
+  render_text(render_target, txt, text_x, text_y, BLUE);
+
+  snprintf(txt, 12, "%3.1f%% hits", 100 * glyph_cache_get_hit_ratio());
+  text_x = app->win_width - render_target->cell_wd * strlen(txt) -
+           render_target->cell_ht;
+  text_y = app->win_height - 3 * render_target->cell_ht;
   render_text(render_target, txt, text_x, text_y, BLUE);
 }
 
