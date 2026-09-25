@@ -358,6 +358,8 @@ void HandleControlCode(struct input_buffer *ibuf, struct control_code *cc) {
 #endif
 
   switch (cc->c0_code) {
+  case C0_CONTROL_NULL:
+    break;
   case C0_CONTROL_BEL:
     LOG_ERR("Bell not implemented.");
     break;
