@@ -21,6 +21,7 @@ struct input_buffer {
   uint32_t *lines;
 
   uint32_t write_pos;
+  size_t sbuf_len;
   size_t sbuf_size;
   uint32_t *sbuf;
 };
