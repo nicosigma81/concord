@@ -385,7 +385,7 @@ void HandleControlCode(struct input_buffer *ibuf, struct control_code *cc) {
     }
     break;
   default:
-    LOG_MESSAGE(LOG_ERROR, "Control code ^%c not handled.",
+    LOG_MESSAGE(LOG_LEVEL_ERROR, "Control code ^%c not handled.",
                 C0_CARET_NOTATION(cc->c0_code));
     break;
   }

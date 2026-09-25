@@ -12,10 +12,10 @@
 #ifdef LOGGING_ENABLE
 #define LOG_MESSAGE(_lvl, _tmpl, ...)                                          \
   LogMessage(_lvl, __FILE__, __LINE__, _tmpl, __VA_ARGS__)
-#define LOG_DBG(_msg) LogMessage(LOG_DEBUG, __FILE__, __LINE__, _msg)
-#define LOG_INFO(_msg) LogMessage(LOG_INFO, __FILE__, __LINE__, _msg)
-#define LOG_WARN(_msg) LogMessage(LOG_WARNING, __FILE__, __LINE__, _msg)
-#define LOG_ERR(_msg) LogMessage(LOG_ERROR, __FILE__, __LINE__, _msg)
+#define LOG_DBG(_msg) LogMessage(LOG_LEVEL_DEBUG, __FILE__, __LINE__, _msg)
+#define LOG_INFO(_msg) LogMessage(LOG_LEVEL_INFO, __FILE__, __LINE__, _msg)
+#define LOG_WARN(_msg) LogMessage(LOG_LEVEL_WARNING, __FILE__, __LINE__, _msg)
+#define LOG_ERR(_msg) LogMessage(LOG_LEVEL_ERROR, __FILE__, __LINE__, _msg)
 #else
 #define LOG_MESSAGE(_lvl, _tpml, ...)
 #define LOG_DBG(_msg)
@@ -25,7 +25,12 @@
 #endif
 
 #define LOG_PREFIX_SIZE_MAX 8
-typedef enum { LOG_DEBUG, LOG_INFO, LOG_WARNING, LOG_ERROR } LogLevel_t;
+typedef enum {
+  LOG_LEVEL_DEBUG,
+  LOG_LEVEL_INFO,
+  LOG_LEVEL_WARNING,
+  LOG_LEVEL_ERROR,
+} LogLevel_t;
 
 void LogSetLevel(const LogLevel_t lvl);
 void LogSetOutput(const FILE *out);

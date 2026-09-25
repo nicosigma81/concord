@@ -54,7 +54,7 @@ int ApplicationLoadFont(struct application *app, const char *fname,
     LOG_ERR("FT_New_Face.");
     return 0;
   }
-  LOG_MESSAGE(LOG_INFO, "FreeType: Font face %s %s loaded; %ld glyphs.",
+  LOG_MESSAGE(LOG_LEVEL_INFO, "FreeType: Font face %s %s loaded; %ld glyphs.",
               next_font->family_name, next_font->style_name,
               next_font->num_glyphs);
 
@@ -97,17 +97,14 @@ static void glfwKeyCallback(GLFWwindow *win, int key, int scancode, int action,
 
   struct application *app_ctxt = glfwGetWindowUserPointer(win);
   if (write(app_ctxt->mfd, &ctrl, 1) <= 0) {
-    LOG_MESSAGE(LOG_ERROR, "Cannot write '%c' to master pseudoterminal device.",
-                ctrl);
+    LOG_MESSAGE(LOG_LEVEL_ERROR,
+                "Cannot write '%c' to master pseudoterminal device.", ctrl);
   }
 }
 
 static void glfwCharCallback(GLFWwindow *win, unsigned int codepoint) {
 
   struct application *app_ctxt = glfwGetWindowUserPointer(win);
-  // TODO: Suould we be doing IO during a callback like this, or buffering
-  // the output and writing it later (like during a POLLOUT event)?
-
   char ch = (char)codepoint;
   if (write(app_ctxt->mfd, &ch, 1) <= 0) {
     LOG_ERR("Cannot write to master pseudoterminal device.");
@@ -117,7 +114,7 @@ static void glfwCharCallback(GLFWwindow *win, unsigned int codepoint) {
 void ApplicationInit(struct application *app, const struct config *conf) {
 
   // ----- Initialize logging -----
-  LogSetLevel(LOG_INFO);
+  LogSetLevel(LOG_LEVEL_INFO);
   LogSetOutput(stderr);
   LOG_INFO("Logging initialized.");
 
@@ -169,23 +166,24 @@ void ApplicationInit(struct application *app, const struct config *conf) {
   char *font_path;
   app->num_fonts = 0;
   while ((font_path = conf->font_paths[app->num_fonts]) != NULL) {
-    LOG_MESSAGE(LOG_INFO, "Loading font from %s.", font_path);
+    LOG_MESSAGE(LOG_LEVEL_INFO, "Loading font from %s.", font_path);
     if (!ApplicationLoadFont(app, font_path, conf->font_sizes[app->num_fonts],
                              FT_ENCODING_UNICODE)) {
-      LOG_MESSAGE(LOG_ERROR, "Cannot load font from path %s.", font_path);
+      LOG_MESSAGE(LOG_LEVEL_ERROR, "Cannot load font from path %s.", font_path);
       exit(EXIT_FAILURE);
     }
   }
 
   app->active_font = app->fonts[0];
-  LOG_MESSAGE(LOG_INFO, "Font %s %s set as active font.",
+  LOG_MESSAGE(LOG_LEVEL_INFO, "Font %s %s set as active font.",
               app->active_font->family_name, app->active_font->style_name);
 
   // ----- Initialize Input Buffer -----
   // TODO: Update these values and app window dimensions upon window resizing
   int ncols = 64 * app->win_width / app->active_font->size->metrics.max_advance;
   int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
-  LOG_MESSAGE(LOG_INFO, "Terminal window has %d rows, %d cols.", nrows, ncols);
+  LOG_MESSAGE(LOG_LEVEL_INFO, "Terminal window has %d rows, %d cols.", nrows,
+              ncols);
 
   InputBufferInit(&app->ibuf, nrows, ncols, &app->mem);
 
@@ -199,8 +197,8 @@ void ApplicationInit(struct application *app, const struct config *conf) {
     LOG_ERR("Failed to load OpenGL.");
     abort();
   }
-  LOG_MESSAGE(LOG_INFO, "Loaded OpenGL %d.%d", GLAD_VERSION_MAJOR(gl_version),
-              GLAD_VERSION_MINOR(gl_version));
+  LOG_MESSAGE(LOG_LEVEL_INFO, "Loaded OpenGL %d.%d",
+              GLAD_VERSION_MAJOR(gl_version), GLAD_VERSION_MINOR(gl_version));
 
   // Enable blending
   // TODO: When i the best time to enable this?
@@ -242,7 +240,8 @@ static inline int ReadBytes(struct input_buffer *ibuf, const int fd,
 
   int i = 0;
   while (i < bytes_read) {
-    // TODO: Defer handling of these control chars until rendering
+
+    // TODO: Defer handling of some of these control chars until rendering
     if (iscntrl(buf[i])) {
 
       struct control_code cc = {};
@@ -251,7 +250,7 @@ static inline int ReadBytes(struct input_buffer *ibuf, const int fd,
         continue;
       }
 
-      LOG_MESSAGE(LOG_DEBUG, "Read control character ^%c.",
+      LOG_MESSAGE(LOG_LEVEL_DEBUG, "Read control character ^%c.",
                   C0_CARET_NOTATION(buf[i]));
 
       HandleControlCode(ibuf, &cc);
@@ -260,7 +259,7 @@ static inline int ReadBytes(struct input_buffer *ibuf, const int fd,
       ControlCodeFree(&cc, mem);
 
     } else {
-      LOG_MESSAGE(LOG_DEBUG, "Read character %c.", buf[i]);
+      LOG_MESSAGE(LOG_LEVEL_DEBUG, "Read character %c.", buf[i]);
 
       // FIXME: This is only capable of recieving ASCII characters as input
       // Need to be able to decode unicode in order to fix this

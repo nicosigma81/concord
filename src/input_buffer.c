@@ -85,8 +85,8 @@ inline void InputBufferPushCodepoint(struct input_buffer *ibuf,
     ibuf->ccol = ibuf->ncols - 1;
   }
 
-  LOG_MESSAGE(LOG_DEBUG, "Input buffer: '%c' written at (%d,%d)", codepoint,
-              ibuf->ccol, ibuf->crow);
+  LOG_MESSAGE(LOG_LEVEL_DEBUG, "Input buffer: '%c' written at (%d,%d)",
+              codepoint, ibuf->ccol, ibuf->crow);
 }
 
 inline void InputBufferSetCursorPos(struct input_buffer *ibuf, int row,
@@ -104,8 +104,8 @@ inline void InputBufferSetCursorPos(struct input_buffer *ibuf, int row,
   ibuf->crow = row;
   ibuf->ccol = col;
 
-  LOG_MESSAGE(LOG_DEBUG, "Input buffer: Cursor moved to (%d,%d)", ibuf->ccol,
-              ibuf->crow);
+  LOG_MESSAGE(LOG_LEVEL_DEBUG, "Input buffer: Cursor moved to (%d,%d)",
+              ibuf->ccol, ibuf->crow);
 }
 
 inline void InputBufferMoveCursorBack(struct input_buffer *ibuf) {

@@ -6,7 +6,7 @@
 #include "logging.h"
 
 // TODO: Package into logger struct?
-static LogLevel_t _glogLevel = LOG_INFO;
+static LogLevel_t _glogLevel = LOG_LEVEL_INFO;
 static FILE *_glogOut = NULL;
 
 void LogSetLevel(const LogLevel_t lvl) { _glogLevel = lvl; }
@@ -31,16 +31,16 @@ static inline void GetPrefix(LogLevel_t lvl, char buf[LOG_PREFIX_SIZE_MAX]) {
 
   char *prefix_str;
   switch (lvl) {
-  case LOG_DEBUG:
+  case LOG_LEVEL_DEBUG:
     prefix_str = "DEBUG";
     break;
-  case LOG_INFO:
+  case LOG_LEVEL_INFO:
     prefix_str = "INFO";
     break;
-  case LOG_WARNING:
+  case LOG_LEVEL_WARNING:
     prefix_str = "WARNING";
     break;
-  case LOG_ERROR:
+  case LOG_LEVEL_ERROR:
     prefix_str = "ERROR";
     break;
   }

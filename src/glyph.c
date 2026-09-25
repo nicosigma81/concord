@@ -259,7 +259,8 @@ static int RasterizeFontGlyph(struct glyph *gp, FT_UInt *prev_glyph,
   FT_UInt glyph_id = FT_Get_Char_Index(face, codept);
   int err = FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER);
   if (err) {
-    LOG_MESSAGE(LOG_ERROR, "FT_Load_Glyph cannot load character U'%x'", codept);
+    LOG_MESSAGE(LOG_LEVEL_ERROR, "FT_Load_Glyph cannot load character U'%x'",
+                codept);
     return -1;
   }
 
@@ -273,7 +274,7 @@ static int RasterizeFontGlyph(struct glyph *gp, FT_UInt *prev_glyph,
       err = FT_Get_Kerning(face, *prev_glyph, glyph_id, FT_KERNING_DEFAULT,
                            &delta);
       if (err) {
-        LOG_MESSAGE(LOG_ERROR,
+        LOG_MESSAGE(LOG_LEVEL_ERROR,
                     "FT_GetKerning cannot read kerning table for U'%x'.",
                     codept);
         return -1;
@@ -326,33 +327,33 @@ static int LoadShaderSource(const char *path, const GLenum type,
 
   int fd = open(path, O_RDONLY);
   if (fd == -1) {
-    LOG_MESSAGE(LOG_ERROR, "Cannot open file %s.\n", path);
+    LOG_MESSAGE(LOG_LEVEL_ERROR, "Cannot open file %s.\n", path);
     return 1;
   }
 
   struct stat sb;
   if (fstat(fd, &sb) == -1) {
-    LOG_MESSAGE(LOG_ERROR, "Cannot access file %s.\n", path);
+    LOG_MESSAGE(LOG_LEVEL_ERROR, "Cannot access file %s.\n", path);
     return 1;
   }
 
   const char *file_ptr = mmap(NULL, sb.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
   if (file_ptr == MAP_FAILED) {
-    LOG_MESSAGE(LOG_ERROR, "Cannot map file %s.\n", path);
+    LOG_MESSAGE(LOG_LEVEL_ERROR, "Cannot map file %s.\n", path);
     return 1;
   }
-  LOG_MESSAGE(LOG_DEBUG, "Compiling shader with source\n%s", file_ptr);
+  LOG_MESSAGE(LOG_LEVEL_DEBUG, "Compiling shader with source\n%s", file_ptr);
 
   *shader_id = glCreateShader(type);
   glShaderSource(*shader_id, 1, &file_ptr, NULL);
 
   if (munmap((char *)file_ptr, sb.st_size) == -1) {
-    LOG_MESSAGE(LOG_ERROR, "Cannot unmap file %s.\n", path);
+    LOG_MESSAGE(LOG_LEVEL_ERROR, "Cannot unmap file %s.\n", path);
     return 1;
   }
 
   if (close(fd) == -1) {
-    LOG_MESSAGE(LOG_ERROR, "Cannot close file %s.\n", path);
+    LOG_MESSAGE(LOG_LEVEL_ERROR, "Cannot close file %s.\n", path);
     return 1;
   }
 
@@ -378,7 +379,7 @@ static int LoadShaderFromFile(uint32_t *shader_program_id,
   glGetShaderiv(vertex_shader_id, GL_COMPILE_STATUS, &compile_success);
   if (!compile_success) {
     glGetShaderInfoLog(vertex_shader_id, logsize, NULL, info_log);
-    LOG_MESSAGE(LOG_ERROR, "glGetShaderInfoLog: %s", info_log);
+    LOG_MESSAGE(LOG_LEVEL_ERROR, "glGetShaderInfoLog: %s", info_log);
     return 0;
   }
 
@@ -393,7 +394,7 @@ static int LoadShaderFromFile(uint32_t *shader_program_id,
   glGetShaderiv(fragment_shader_id, GL_COMPILE_STATUS, &compile_success);
   if (!compile_success) {
     glGetShaderInfoLog(fragment_shader_id, logsize, NULL, info_log);
-    LOG_MESSAGE(LOG_ERROR, "glGetShaderInfoLog: %s", info_log);
+    LOG_MESSAGE(LOG_LEVEL_ERROR, "glGetShaderInfoLog: %s", info_log);
     return 0;
   }
 
@@ -404,7 +405,7 @@ static int LoadShaderFromFile(uint32_t *shader_program_id,
   glGetProgramiv(*shader_program_id, GL_LINK_STATUS, &compile_success);
   if (!compile_success) {
     glGetProgramInfoLog(*shader_program_id, logsize, NULL, info_log);
-    LOG_MESSAGE(LOG_ERROR, "glGetProgramInfoLog: %s", info_log);
+    LOG_MESSAGE(LOG_LEVEL_ERROR, "glGetProgramInfoLog: %s", info_log);
     return 0;
   }
 
