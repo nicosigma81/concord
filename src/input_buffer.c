@@ -48,12 +48,8 @@ inline uint32_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col) {
   uint32_t buf_idx = (ibuf->lines[line_idx] + col) % ibuf->sbuf_len;
   assert(buf_idx >= 0);
 
-  if (col >= ibuf->line_lens[line_idx]) {
-    return 0;
-  }
-
-  // FIXME: This check doesn't do anything
-  if (buf_idx >= ibuf->write_pos) {
+  if ((line_idx > ibuf->last_line && line_idx <= ibuf->top_line) ||
+      col >= ibuf->line_lens[line_idx]) {
     return 0;
   }
 
@@ -70,7 +66,6 @@ inline void InputBufferPushCodepoint(struct input_buffer *ibuf,
   ibuf->write_pos = buf_idx;
 
   // Write the codepoint to the buffer and advance the write pointer forward
-  // ACCESS
   assert(ibuf->write_pos >= 0 && ibuf->write_pos < ibuf->sbuf_len);
   ibuf->sbuf[ibuf->write_pos] = codepoint;
   ibuf->write_pos = (ibuf->write_pos + 1) % ibuf->sbuf_len;
@@ -142,6 +137,7 @@ inline void InputBufferFormFeed(struct input_buffer *ibuf) {
 }
 
 inline void InputBufferClearScreen(struct input_buffer *ibuf) {
+  // FIXME: This breaks display when called
   for (int i = 0; i < ibuf->nrows; ++i) {
     int next_line_idx = (ibuf->top_line + i) % ibuf->num_lines;
     ibuf->line_lens[next_line_idx] = 0;
