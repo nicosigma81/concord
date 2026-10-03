@@ -41,6 +41,17 @@ static inline int FontSetSize(FT_Face face, const uint32_t font_size,
   return 0;
 }
 
+static inline void ApplicationSetIbufSize(struct application *app) {
+
+  // TODO: Document where the 64 constant comes from (font units?)
+  int ncols = 64 * app->win_width / app->active_font->size->metrics.max_advance;
+  int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
+  InputBufferResize(&app->ibuf, nrows, ncols);
+
+  LOG_MESSAGE(LOG_LEVEL_INFO, "Terminal window has %d rows, %d cols.", nrows,
+              ncols);
+}
+
 int ApplicationLoadFont(struct application *app, const char *fname,
                         const uint32_t font_size, const FT_Encoding enc) {
 
@@ -111,6 +122,17 @@ static void glfwCharCallback(GLFWwindow *win, unsigned int codepoint) {
   }
 }
 
+static void glfwWindowResizeCallback(GLFWwindow *win, int width, int height) {
+
+  struct application *app_ctxt = glfwGetWindowUserPointer(win);
+
+  app_ctxt->win_width = width;
+  app_ctxt->win_height = height;
+  ApplicationSetIbufSize(app_ctxt);
+
+  LOG_MESSAGE(LOG_LEVEL_INFO, "Window resized to %dx%d", width, height);
+}
+
 void ApplicationInit(struct application *app, const struct config *conf) {
 
   // ----- Initialize logging -----
@@ -156,6 +178,7 @@ void ApplicationInit(struct application *app, const struct config *conf) {
 
   glfwSetKeyCallback(app->window, glfwKeyCallback);
   glfwSetCharCallback(app->window, glfwCharCallback);
+  glfwSetWindowSizeCallback(app->window, glfwWindowResizeCallback);
 
   glfwGetWindowContentScale(app->window, &app->win_xscale, &app->win_yscale);
   LOG_INFO("GLFW Window created.");
@@ -179,13 +202,8 @@ void ApplicationInit(struct application *app, const struct config *conf) {
               app->active_font->family_name, app->active_font->style_name);
 
   // ----- Initialize Input Buffer -----
-  // TODO: Update these values and app window dimensions upon window resizing
-  int ncols = 64 * app->win_width / app->active_font->size->metrics.max_advance;
-  int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
-  LOG_MESSAGE(LOG_LEVEL_INFO, "Terminal window has %d rows, %d cols.", nrows,
-              ncols);
-
-  InputBufferInit(&app->ibuf, nrows, ncols, &app->mem);
+  InputBufferInit(&app->ibuf, 0, 0, &app->mem);
+  ApplicationSetIbufSize(app);
 
   // ------ Initialize glyph cache ------
   GlyphCacheInit(1024, &app->mem);
@@ -402,14 +420,12 @@ void ApplicationRunMain(struct application *app) {
     // and the events from glfw.
     PollPtyInput(app);
 
-    // NOTE: This snippet getting the framebuffer size was from the glfw
-    // example code. Do we really have to do this every time we loop? Would
-    // it not be sufficient to handle resizing events with a callback?
+    // Draw the input buffer to the screen
+    // TODO: Do we need to do this every loop iteration?
     int width, height;
     glfwGetFramebufferSize(app->window, &width, &height);
     RenderSetOrthographicView(&active_font_render_target, width, height);
 
-    // Draw the input buffer to the screen
     glViewport(0, 0, width, height);
     glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(active_font_render_target.shader_program);
