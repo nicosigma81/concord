@@ -314,9 +314,10 @@ static inline void DrawScreen(struct application *app,
         continue;
 
       // TODO: Decode unicode here
+      uint32_t codept = next_byte;
 
       RenderBackground(render_target, xpos, ypos, bg_color);
-      RenderGlyph(render_target, next_byte, xpos, ypos, text_color);
+      RenderGlyph(render_target, codept, xpos, ypos, text_color);
 
       xpos += render_target->cell_wd;
       col++;
