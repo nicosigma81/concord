@@ -32,7 +32,7 @@ inline void InputBufferInit(struct input_buffer *ibuf, const int nrows,
 
   ibuf->write_pos = 0;
   ibuf->sbuf_len = BUFFER_SIZE;
-  ibuf->sbuf_size = ibuf->sbuf_len * sizeof(uint32_t);
+  ibuf->sbuf_size = ibuf->sbuf_len * sizeof(uint8_t);
   ibuf->sbuf = MemoryArenaPush(mem, ibuf->sbuf_size);
   memset(ibuf->sbuf, 0, ibuf->sbuf_size);
 }
@@ -55,7 +55,7 @@ inline void InputBufferResize(struct input_buffer *ibuf, int nrows, int ncols) {
   ibuf->nrows = nrows;
 }
 
-inline uint32_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col) {
+inline uint8_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col) {
 
   uint32_t line_idx = (ibuf->top_line + row) % ibuf->num_lines;
   uint32_t buf_idx = (ibuf->lines[line_idx] + col) % ibuf->sbuf_len;
@@ -70,17 +70,16 @@ inline uint32_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col) {
   return ibuf->sbuf[buf_idx];
 }
 
-inline void InputBufferPushCodepoint(struct input_buffer *ibuf,
-                                     uint32_t codepoint) {
+inline void InputBufferPushByte(struct input_buffer *ibuf, uint8_t byte) {
 
   // Set the write position to correspond to the cursor position
   uint32_t line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
   uint32_t buf_idx = (ibuf->lines[line_idx] + ibuf->ccol) % ibuf->sbuf_len;
   ibuf->write_pos = buf_idx;
 
-  // Write the codepoint to the buffer and advance the write pointer forward
+  // Write the byte to the buffer and advance the write pointer forward
   assert(ibuf->write_pos >= 0 && ibuf->write_pos < ibuf->sbuf_len);
-  ibuf->sbuf[ibuf->write_pos] = codepoint;
+  ibuf->sbuf[ibuf->write_pos] = byte;
   ibuf->write_pos = (ibuf->write_pos + 1) % ibuf->sbuf_len;
 
   // Advance the cursor forward one column, and update line length accordingly
@@ -93,8 +92,8 @@ inline void InputBufferPushCodepoint(struct input_buffer *ibuf,
     ibuf->ccol = ibuf->ncols - 1;
   }
 
-  LOG_MESSAGE(LOG_LEVEL_DEBUG, "Input buffer: '%c' written at (%d,%d)",
-              codepoint, ibuf->ccol, ibuf->crow);
+  LOG_MESSAGE(LOG_LEVEL_DEBUG, "Input buffer: '%c' written at (%d,%d)", byte,
+              ibuf->ccol, ibuf->crow);
 }
 
 inline void InputBufferSetCursorPos(struct input_buffer *ibuf, int row,

@@ -23,7 +23,7 @@ struct input_buffer {
   uint32_t write_pos;
   size_t sbuf_len;
   size_t sbuf_size;
-  uint32_t *sbuf;
+  uint8_t *sbuf;
 };
 
 /* ----- Initialization / Teardown ----- */
@@ -34,8 +34,8 @@ void InputBufferFree(struct input_buffer *ibuf, memory_arena_t *mem);
 void InputBufferResize(struct input_buffer *ibuf, int nrows, int ncols);
 
 /* ----- I/O ----- */
-void InputBufferPushCodepoint(struct input_buffer *ibuf, uint32_t codepoint);
-uint32_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col);
+void InputBufferPushByte(struct input_buffer *ibuf, uint8_t byte);
+uint8_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col);
 
 /* ----- Actions ----- */
 // Cursor
