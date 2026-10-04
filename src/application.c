@@ -261,14 +261,7 @@ static inline int ReadBytes(struct input_buffer *ibuf, const int fd,
     } else {
       LOG_MESSAGE(LOG_LEVEL_DEBUG, "Read character %c.", buf[i]);
 
-      // FIXME: This is only capable of recieving ASCII characters as input
-      // Need to be able to decode unicode in order to fix this
-      uint32_t codepoint = buf[i];
-      if (codepoint >= 256) {
-        break;
-      }
-
-      InputBufferPushCodepoint(ibuf, codepoint);
+      InputBufferPushByte(ibuf, buf[i]);
       ++i;
     }
   }
@@ -309,17 +302,21 @@ static inline void DrawScreen(struct application *app,
   float xpos = 0;
   float ypos = app->win_height;
   for (int row = 0; row < app->ibuf.nrows; row++) {
+
     ypos -= render_target->cell_ht;
     int col = 0;
-    uint32_t codepoint;
-    while (col < app->ibuf.ncols &&
-           (codepoint = InputBufferGetAt(&app->ibuf, row, col)) != 0) {
 
-      if (codepoint == 0)
+    uint8_t next_byte;
+    while (col < app->ibuf.ncols &&
+           (next_byte = InputBufferGetAt(&app->ibuf, row, col)) != 0) {
+
+      if (next_byte == 0)
         continue;
 
+      // TODO: Decode unicode here
+
       RenderBackground(render_target, xpos, ypos, bg_color);
-      RenderGlyph(render_target, codepoint, xpos, ypos, text_color);
+      RenderGlyph(render_target, next_byte, xpos, ypos, text_color);
 
       xpos += render_target->cell_wd;
       col++;
