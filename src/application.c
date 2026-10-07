@@ -41,17 +41,6 @@ static inline int FontSetSize(FT_Face face, const uint32_t font_size,
   return 0;
 }
 
-static inline void ApplicationSetIbufSize(struct application *app) {
-
-  // TODO: Document where the 64 constant comes from (font units?)
-  int ncols = 64 * app->win_width / app->active_font->size->metrics.max_advance;
-  int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
-  InputBufferResize(&app->ibuf, nrows, ncols);
-
-  LOG_MESSAGE(LOG_LEVEL_INFO, "Terminal window has %d rows, %d cols.", nrows,
-              ncols);
-}
-
 int ApplicationLoadFont(struct application *app, const char *fname,
                         const uint32_t font_size, const FT_Encoding enc) {
 
@@ -122,17 +111,6 @@ static void glfwCharCallback(GLFWwindow *win, unsigned int codepoint) {
   }
 }
 
-static void glfwWindowResizeCallback(GLFWwindow *win, int width, int height) {
-
-  struct application *app_ctxt = glfwGetWindowUserPointer(win);
-
-  app_ctxt->win_width = width;
-  app_ctxt->win_height = height;
-  ApplicationSetIbufSize(app_ctxt);
-
-  LOG_MESSAGE(LOG_LEVEL_INFO, "Window resized to %dx%d", width, height);
-}
-
 void ApplicationInit(struct application *app, const struct config *conf) {
 
   // ----- Initialize logging -----
@@ -178,7 +156,6 @@ void ApplicationInit(struct application *app, const struct config *conf) {
 
   glfwSetKeyCallback(app->window, glfwKeyCallback);
   glfwSetCharCallback(app->window, glfwCharCallback);
-  glfwSetWindowSizeCallback(app->window, glfwWindowResizeCallback);
 
   glfwGetWindowContentScale(app->window, &app->win_xscale, &app->win_yscale);
   LOG_INFO("GLFW Window created.");
@@ -202,8 +179,13 @@ void ApplicationInit(struct application *app, const struct config *conf) {
               app->active_font->family_name, app->active_font->style_name);
 
   // ----- Initialize Input Buffer -----
-  InputBufferInit(&app->ibuf, 0, 0, &app->mem);
-  ApplicationSetIbufSize(app);
+  // TODO: Update these values and app window dimensions upon window resizing
+  int ncols = 64 * app->win_width / app->active_font->size->metrics.max_advance;
+  int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
+  LOG_MESSAGE(LOG_LEVEL_INFO, "Terminal window has %d rows, %d cols.", nrows,
+              ncols);
+
+  InputBufferInit(&app->ibuf, nrows, ncols, &app->mem);
 
   // ------ Initialize glyph cache ------
   GlyphCacheInit(1024, &app->mem);
@@ -318,18 +300,21 @@ static inline void DrawScreen(struct application *app,
                               const color_rgb_t text_color) {
 
   float xpos = 0;
-  float ypos = app->win_height;
+  float ypos = app->win_height - render_target->cell_ht;
+
+  float cursor_xpos = 0;
+  float cursor_ypos = 0;
+
+  int buffer_line = 0;
   for (int row = 0; row < app->ibuf.nrows; row++) {
 
-    ypos -= render_target->cell_ht;
-    int col = 0;
+    int line_offset = 0;
+    for (int col = 0; col < app->ibuf.ncols; ++col) {
 
-    uint8_t next_byte;
-    while (col < app->ibuf.ncols &&
-           (next_byte = InputBufferGetAt(&app->ibuf, row, col)) != 0) {
-
+      uint8_t next_byte =
+          InputBufferGetAt(&app->ibuf, buffer_line, line_offset);
       if (next_byte == 0)
-        continue;
+        break;
 
       // TODO: Decode unicode here
       uint32_t codept = next_byte;
@@ -338,21 +323,26 @@ static inline void DrawScreen(struct application *app,
       RenderGlyph(render_target, codept, xpos, ypos, text_color);
 
       xpos += render_target->cell_wd;
-      col++;
+      line_offset++;
     }
 
-    // Draw the cursor
-    if (row == app->ibuf.crow && col == app->ibuf.ccol) {
-      double current_time = glfwGetTime();
-      if ((int)(1000 * current_time) % (2 * app->blink_duration) <
-          app->blink_duration) {
-        RenderBackground(render_target, xpos, ypos, COLOR_RGB_WHITE);
-      } else {
-        RenderBackground(render_target, xpos, ypos, bg_color);
-      }
+    if (buffer_line == app->ibuf.current_row) {
+      cursor_xpos = xpos;
+      cursor_ypos = ypos;
     }
 
     xpos = 0;
+    ypos -= render_target->cell_ht;
+    buffer_line++;
+  }
+
+  // Draw the cursor
+  double current_time = glfwGetTime();
+  if ((int)(1000 * current_time) % (2 * app->blink_duration) <
+      app->blink_duration) {
+    RenderBackground(render_target, cursor_xpos, cursor_ypos, COLOR_RGB_WHITE);
+  } else {
+    RenderBackground(render_target, cursor_xpos, cursor_ypos, bg_color);
   }
 }
 
@@ -418,12 +408,14 @@ void ApplicationRunMain(struct application *app) {
     // and the events from glfw.
     PollPtyInput(app);
 
-    // Draw the input buffer to the screen
-    // TODO: Do we need to do this every loop iteration?
+    // NOTE: This snippet getting the framebuffer size was from the glfw
+    // example code. Do we really have to do this every time we loop? Would
+    // it not be sufficient to handle resizing events with a callback?
     int width, height;
     glfwGetFramebufferSize(app->window, &width, &height);
     RenderSetOrthographicView(&active_font_render_target, width, height);
 
+    // Draw the input buffer to the screen
     glViewport(0, 0, width, height);
     glClear(GL_COLOR_BUFFER_BIT);
     glUseProgram(active_font_render_target.shader_program);

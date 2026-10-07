@@ -188,8 +188,8 @@ int ParseControlCode(struct control_code *cc, const char *buf,
 void HandleControlSequence(struct input_buffer *ibuf,
                            const struct control_sequence *cs) {
 
-  int new_row = ibuf->crow;
-  int new_col = ibuf->ccol;
+  int new_row = ibuf->current_row;
+  int new_col = ibuf->current_offset;
 
   switch (cs->type) {
   case CONTROL_SEQUENCE_CCU:
@@ -197,7 +197,7 @@ void HandleControlSequence(struct input_buffer *ibuf,
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_row = ibuf->crow - cs->params[0];
+    new_row = ibuf->current_row - cs->params[0];
     InputBufferSetCursorPos(ibuf, new_row, new_col);
     break;
   case CONTROL_SEQUENCE_CUD:
@@ -205,7 +205,7 @@ void HandleControlSequence(struct input_buffer *ibuf,
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_row = ibuf->crow + cs->params[0];
+    new_row = ibuf->current_row + cs->params[0];
     InputBufferSetCursorPos(ibuf, new_row, new_col);
     break;
   case CONTROL_SEQUENCE_CUF:
@@ -213,7 +213,7 @@ void HandleControlSequence(struct input_buffer *ibuf,
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_col = ibuf->ccol - cs->params[0];
+    new_col = ibuf->current_offset - cs->params[0];
     InputBufferSetCursorPos(ibuf, new_row, new_col);
     break;
   case CONTROL_SEQUENCE_CUB:
@@ -221,7 +221,7 @@ void HandleControlSequence(struct input_buffer *ibuf,
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_col = ibuf->ccol - cs->params[0];
+    new_col = ibuf->current_offset - cs->params[0];
     InputBufferSetCursorPos(ibuf, new_row, new_col);
     break;
   case CONTROL_SEQUENCE_CNL:
@@ -229,7 +229,7 @@ void HandleControlSequence(struct input_buffer *ibuf,
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_row = ibuf->crow + cs->params[0] + 1;
+    new_row = ibuf->current_row + cs->params[0] + 1;
     InputBufferSetCursorPos(ibuf, new_row, 0);
     break;
   case CONTROL_SEQUENCE_CPL:
@@ -237,7 +237,7 @@ void HandleControlSequence(struct input_buffer *ibuf,
       LOG_ERR("Unrecognized escape sequence.");
       break;
     }
-    new_row = ibuf->crow - cs->params[0] - 1;
+    new_row = ibuf->current_row - cs->params[0] - 1;
     InputBufferSetCursorPos(ibuf, new_row, 0);
     break;
   case CONTROL_SEQUENCE_CHA:
