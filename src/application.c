@@ -76,12 +76,13 @@ int ApplicationLoadFont(struct application *app, const char *fname,
 static inline void ApplicationSetIbufSize(struct application *app) {
 
   // TODO: Document where the 64 constant comes from (font units?)
-  int ncols = 64 * app->win_width / app->active_font->size->metrics.max_advance;
-  int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
-  InputBufferResize(&app->ibuf, nrows, ncols);
+  app->ncols =
+      64 * app->win_width / app->active_font->size->metrics.max_advance;
+  app->nrows = 64 * app->win_height / app->active_font->size->metrics.height;
+  InputBufferResize(&app->ibuf, app->nrows);
 
-  LOG_MESSAGE(LOG_LEVEL_INFO, "Terminal window has %d rows, %d cols.", nrows,
-              ncols);
+  LOG_MESSAGE(LOG_LEVEL_INFO, "Terminal window has %d rows, %d cols.",
+              app->nrows, app->ncols);
 }
 
 static void glfwWindowResizeCallback(GLFWwindow *win, int width, int height) {
@@ -202,7 +203,7 @@ void ApplicationInit(struct application *app, const struct config *conf) {
               app->active_font->family_name, app->active_font->style_name);
 
   // ----- Initialize Input Buffer -----
-  InputBufferInit(&app->ibuf, 0, 0, &app->mem);
+  InputBufferInit(&app->ibuf, 0, &app->mem);
   ApplicationSetIbufSize(app);
 
   // ------ Initialize glyph cache ------
@@ -279,7 +280,9 @@ static inline int ReadBytes(struct input_buffer *ibuf, const int fd,
     } else {
       LOG_MESSAGE(LOG_LEVEL_DEBUG, "Read character %c.", buf[i]);
 
-      InputBufferPushByte(ibuf, buf[i]);
+      // TODO: Decode unicode here
+      uint32_t codept = buf[i];
+      InputBufferPushCodepoint(ibuf, codept);
       ++i;
     }
   }
@@ -324,18 +327,14 @@ static inline void DrawScreen(struct application *app,
   float cursor_ypos = 0;
 
   int buffer_line = 0;
-  for (int row = 0; row < app->ibuf.nrows; row++) {
+  for (int row = 0; row < app->nrows; ++row) {
 
     int line_offset = 0;
-    for (int col = 0; col < app->ibuf.ncols; ++col) {
+    for (int col = 0; col < app->ncols; ++col) {
 
-      uint8_t next_byte =
-          InputBufferGetAt(&app->ibuf, buffer_line, line_offset);
-      if (next_byte == 0)
+      uint32_t codept = InputBufferGetAt(&app->ibuf, buffer_line, line_offset);
+      if (codept == 0)
         break;
-
-      // TODO: Decode unicode here
-      uint32_t codept = next_byte;
 
       RenderBackground(render_target, xpos, ypos, bg_color);
       RenderGlyph(render_target, codept, xpos, ypos, text_color);
@@ -344,6 +343,8 @@ static inline void DrawScreen(struct application *app,
       line_offset++;
     }
 
+    // FIXME: This breaks when window is resized from a larger window to a
+    //        smaller window.
     if (buffer_line == app->ibuf.current_row) {
       cursor_xpos = xpos;
       cursor_ypos = ypos;

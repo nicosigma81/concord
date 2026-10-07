@@ -20,11 +20,13 @@ struct application {
   float win_yscale;
   GLFWwindow *window;
 
-  FT_Library ft_library;
   int num_fonts;
+  FT_Library ft_library;
   FT_Face fonts[MAX_FONT_NUMBER];
   FT_Face active_font;
 
+  int nrows;
+  int ncols;
   uint32_t blink_duration;
   struct input_buffer ibuf;
 

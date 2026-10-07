@@ -11,9 +11,8 @@
 #define SCROLLBACK_SIZE 128
 #define BUFFER_SIZE 32768
 
-inline void InputBufferInit(struct input_buffer *ibuf, const int nrows,
-                            const int ncols, memory_arena_t *mem) {
-  ibuf->ncols = ncols;
+inline void InputBufferInit(struct input_buffer *ibuf, int nrows,
+                            memory_arena_t *mem) {
   ibuf->nrows = nrows;
 
   ibuf->current_row = 0;
@@ -32,7 +31,7 @@ inline void InputBufferInit(struct input_buffer *ibuf, const int nrows,
 
   ibuf->write_pos = 0;
   ibuf->sbuf_len = BUFFER_SIZE;
-  ibuf->sbuf_size = ibuf->sbuf_len * sizeof(uint8_t);
+  ibuf->sbuf_size = ibuf->sbuf_len * sizeof(uint32_t);
   ibuf->sbuf = MemoryArenaPush(mem, ibuf->sbuf_size);
   memset(ibuf->sbuf, 0, ibuf->sbuf_size);
 }
@@ -45,18 +44,17 @@ inline void InputBufferFree(struct input_buffer *ibuf, memory_arena_t *mem) {
   MemoryArenaPop(mem, lbuf_size);
 }
 
-inline void InputBufferResize(struct input_buffer *ibuf, int nrows, int ncols) {
+inline void InputBufferResize(struct input_buffer *ibuf, int nrows) {
 
   if (nrows < ibuf->nrows &&
       (ibuf->top_line + ibuf->nrows - 1) % ibuf->num_lines == ibuf->last_line) {
     ibuf->top_line = (ibuf->top_line + ibuf->nrows - nrows) % ibuf->num_lines;
   }
-  ibuf->ncols = ncols;
   ibuf->nrows = nrows;
 }
 
-inline uint8_t InputBufferGetAt(struct input_buffer *ibuf, int row,
-                                int offset) {
+inline uint32_t InputBufferGetAt(struct input_buffer *ibuf, int row,
+                                 int offset) {
 
   uint32_t line_idx = (ibuf->top_line + row) % ibuf->num_lines;
   uint32_t buf_idx = (ibuf->lines[line_idx] + offset) % ibuf->sbuf_len;
@@ -71,7 +69,8 @@ inline uint8_t InputBufferGetAt(struct input_buffer *ibuf, int row,
   return ibuf->sbuf[buf_idx];
 }
 
-inline void InputBufferPushByte(struct input_buffer *ibuf, uint8_t byte) {
+inline void InputBufferPushCodepoint(struct input_buffer *ibuf,
+                                     uint32_t codept) {
 
   // Set the write position to correspond to the cursor position
   uint32_t line_idx = (ibuf->top_line + ibuf->current_row) % ibuf->num_lines;
@@ -81,7 +80,7 @@ inline void InputBufferPushByte(struct input_buffer *ibuf, uint8_t byte) {
 
   // Write the byte to the buffer and advance the write pointer forward
   assert(ibuf->write_pos >= 0 && ibuf->write_pos < ibuf->sbuf_len);
-  ibuf->sbuf[ibuf->write_pos] = byte;
+  ibuf->sbuf[ibuf->write_pos] = codept;
   ibuf->write_pos = (ibuf->write_pos + 1) % ibuf->sbuf_len;
 
   // Advance the cursor forward one column, and update line length accordingly
@@ -90,28 +89,23 @@ inline void InputBufferPushByte(struct input_buffer *ibuf, uint8_t byte) {
   }
 
   ++ibuf->current_offset;
-  if (ibuf->current_offset >= ibuf->ncols) {
-    ibuf->current_offset = ibuf->ncols - 1;
-  }
-
-  LOG_MESSAGE(LOG_LEVEL_DEBUG, "Input buffer: '%c' written at (%d,%d)", byte,
+  LOG_MESSAGE(LOG_LEVEL_DEBUG, "Input buffer: '%c' written at (%d,%d)", codept,
               ibuf->current_offset, ibuf->current_row);
 }
 
 inline void InputBufferSetCursorPos(struct input_buffer *ibuf, int row,
-                                    int col) {
+                                    int offset) {
+
   if (row < 0)
     row = 0;
   if (row >= ibuf->nrows)
     row = ibuf->nrows - 1;
 
-  if (col < 0)
-    col = 0;
-  if (col >= ibuf->ncols)
-    col = ibuf->ncols - 1;
+  if (offset < 0)
+    offset = 0;
 
   ibuf->current_row = row;
-  ibuf->current_offset = col;
+  ibuf->current_offset = offset;
 
   LOG_MESSAGE(LOG_LEVEL_DEBUG, "Input buffer: Cursor moved to (%d,%d)",
               ibuf->current_offset, ibuf->current_row);
