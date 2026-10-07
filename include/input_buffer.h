@@ -31,6 +31,7 @@ struct input_buffer {
 void InputBufferInit(struct input_buffer *ibuf, const int ncols,
                      const int nrows, memory_arena_t *mem);
 void InputBufferFree(struct input_buffer *ibuf, memory_arena_t *mem);
+void InputBufferResize(struct input_buffer *ibuf, int nrows, int ncols);
 
 /* ----- I/O ----- */
 void InputBufferPushByte(struct input_buffer *ibuf, uint8_t byte);

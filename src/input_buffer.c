@@ -7,6 +7,10 @@
 #include "logging.h"
 #include "util.h"
 
+// FIXME: Make these adjustable
+#define SCROLLBACK_SIZE 128
+#define BUFFER_SIZE 32768
+
 inline void InputBufferInit(struct input_buffer *ibuf, const int nrows,
                             const int ncols, memory_arena_t *mem) {
   ibuf->ncols = ncols;
@@ -15,8 +19,7 @@ inline void InputBufferInit(struct input_buffer *ibuf, const int nrows,
   ibuf->crow = 0;
   ibuf->ccol = 0;
 
-  // FIXME: Make num_lines adjustable (this is the scrollback buffer size)
-  ibuf->num_lines = nrows;
+  ibuf->num_lines = SCROLLBACK_SIZE;
   ibuf->top_line = 0;
   ibuf->last_line = 0;
 
@@ -28,7 +31,7 @@ inline void InputBufferInit(struct input_buffer *ibuf, const int nrows,
   memset(ibuf->lines, 0, lbuf_size);
 
   ibuf->write_pos = 0;
-  ibuf->sbuf_len = 4 * nrows * (ncols + 1);
+  ibuf->sbuf_len = BUFFER_SIZE;
   ibuf->sbuf_size = ibuf->sbuf_len * sizeof(uint8_t);
   ibuf->sbuf = MemoryArenaPush(mem, ibuf->sbuf_size);
   memset(ibuf->sbuf, 0, ibuf->sbuf_size);
@@ -40,6 +43,16 @@ inline void InputBufferFree(struct input_buffer *ibuf, memory_arena_t *mem) {
   MemoryArenaPop(mem, ibuf->sbuf_size);
   MemoryArenaPop(mem, lbuf_size);
   MemoryArenaPop(mem, lbuf_size);
+}
+
+inline void InputBufferResize(struct input_buffer *ibuf, int nrows, int ncols) {
+
+  if (nrows < ibuf->nrows &&
+      (ibuf->top_line + ibuf->nrows - 1) % ibuf->num_lines == ibuf->last_line) {
+    ibuf->top_line = (ibuf->top_line + ibuf->nrows - nrows) % ibuf->num_lines;
+  }
+  ibuf->ncols = ncols;
+  ibuf->nrows = nrows;
 }
 
 inline uint8_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col) {
