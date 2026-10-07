@@ -12,8 +12,8 @@ inline void InputBufferInit(struct input_buffer *ibuf, const int nrows,
   ibuf->ncols = ncols;
   ibuf->nrows = nrows;
 
-  ibuf->crow = 0;
-  ibuf->ccol = 0;
+  ibuf->current_row = 0;
+  ibuf->current_offset = 0;
 
   // FIXME: Make num_lines adjustable (this is the scrollback buffer size)
   ibuf->num_lines = nrows;
@@ -42,14 +42,15 @@ inline void InputBufferFree(struct input_buffer *ibuf, memory_arena_t *mem) {
   MemoryArenaPop(mem, lbuf_size);
 }
 
-inline uint8_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col) {
+inline uint8_t InputBufferGetAt(struct input_buffer *ibuf, int row,
+                                int offset) {
 
   uint32_t line_idx = (ibuf->top_line + row) % ibuf->num_lines;
-  uint32_t buf_idx = (ibuf->lines[line_idx] + col) % ibuf->sbuf_len;
+  uint32_t buf_idx = (ibuf->lines[line_idx] + offset) % ibuf->sbuf_len;
   assert(buf_idx >= 0);
 
   if ((line_idx > ibuf->last_line && line_idx <= ibuf->top_line) ||
-      col >= ibuf->line_lens[line_idx]) {
+      offset >= ibuf->line_lens[line_idx]) {
     return 0;
   }
 
@@ -60,8 +61,9 @@ inline uint8_t InputBufferGetAt(struct input_buffer *ibuf, int row, int col) {
 inline void InputBufferPushByte(struct input_buffer *ibuf, uint8_t byte) {
 
   // Set the write position to correspond to the cursor position
-  uint32_t line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
-  uint32_t buf_idx = (ibuf->lines[line_idx] + ibuf->ccol) % ibuf->sbuf_len;
+  uint32_t line_idx = (ibuf->top_line + ibuf->current_row) % ibuf->num_lines;
+  uint32_t buf_idx =
+      (ibuf->lines[line_idx] + ibuf->current_offset) % ibuf->sbuf_len;
   ibuf->write_pos = buf_idx;
 
   // Write the byte to the buffer and advance the write pointer forward
@@ -70,13 +72,13 @@ inline void InputBufferPushByte(struct input_buffer *ibuf, uint8_t byte) {
   ibuf->write_pos = (ibuf->write_pos + 1) % ibuf->sbuf_len;
 
   // Advance the cursor forward one column, and update line length accordingly
-  if (ibuf->ccol >= ibuf->line_lens[line_idx]) {
+  if (ibuf->current_offset >= ibuf->line_lens[line_idx]) {
     ++ibuf->line_lens[line_idx];
   }
 
-  ++ibuf->ccol;
-  if (ibuf->ccol >= ibuf->ncols) {
-    ibuf->ccol = ibuf->ncols - 1;
+  ++ibuf->current_offset;
+  if (ibuf->current_offset >= ibuf->ncols) {
+    ibuf->current_offset = ibuf->ncols - 1;
   }
 
   LOG_MESSAGE(LOG_LEVEL_DEBUG, "Input buffer: '%c' written at (%d,%d)", byte,
@@ -95,21 +97,21 @@ inline void InputBufferSetCursorPos(struct input_buffer *ibuf, int row,
   if (col >= ibuf->ncols)
     col = ibuf->ncols - 1;
 
-  ibuf->crow = row;
-  ibuf->ccol = col;
+  ibuf->current_row = row;
+  ibuf->current_offset = col;
 
   LOG_MESSAGE(LOG_LEVEL_DEBUG, "Input buffer: Cursor moved to (%d,%d)",
               ibuf->ccol, ibuf->crow);
 }
 
 inline void InputBufferMoveCursorBack(struct input_buffer *ibuf) {
-  if (ibuf->ccol > 0) {
-    --ibuf->ccol;
+  if (ibuf->current_offset > 0) {
+    --ibuf->current_offset;
   }
 }
 
 inline void InputBufferReturnCarridge(struct input_buffer *ibuf) {
-  ibuf->ccol = 0;
+  ibuf->current_offset = 0;
 }
 
 inline void InputBufferLineFeed(struct input_buffer *ibuf) {
@@ -119,9 +121,9 @@ inline void InputBufferLineFeed(struct input_buffer *ibuf) {
     ibuf->top_line = (ibuf->top_line + 1) % ibuf->num_lines;
   }
 
-  ++ibuf->crow;
-  if (ibuf->crow >= ibuf->nrows) {
-    ibuf->crow = ibuf->nrows - 1;
+  ++ibuf->current_row;
+  if (ibuf->current_row >= ibuf->nrows) {
+    ibuf->current_row = ibuf->nrows - 1;
   }
 
   assert(ibuf->write_pos >= 0 && ibuf->write_pos < ibuf->sbuf_len);
@@ -145,10 +147,10 @@ inline void InputBufferClearScreen(struct input_buffer *ibuf) {
 
 inline void InputBufferEraseToEnd(struct input_buffer *ibuf) {
   // Erase from cursor until end of screen
-  int line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
-  ibuf->line_lens[line_idx] = ibuf->ccol;
+  int line_idx = (ibuf->top_line + ibuf->current_row) % ibuf->num_lines;
+  ibuf->line_lens[line_idx] = ibuf->current_offset;
 
-  int lines_remaining = ibuf->nrows - ibuf->crow + 1;
+  int lines_remaining = ibuf->nrows - ibuf->current_row + 1;
   for (int i = 0; i < lines_remaining; ++i) {
     int next_line_idx = (line_idx + i) % ibuf->num_lines;
     ibuf->line_lens[next_line_idx] = 0;
@@ -157,11 +159,11 @@ inline void InputBufferEraseToEnd(struct input_buffer *ibuf) {
 
 inline void InputBufferEraseToBeginning(struct input_buffer *ibuf) {
   // Erase from cursor until beginning of screen
-  int line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
-  ibuf->line_lens[line_idx] -= ibuf->ccol;
-  ibuf->lines[line_idx] = ibuf->ccol;
+  int line_idx = (ibuf->top_line + ibuf->current_row) % ibuf->num_lines;
+  ibuf->line_lens[line_idx] -= ibuf->current_offset;
+  ibuf->lines[line_idx] = ibuf->current_offset;
 
-  int lines_remaining = ibuf->crow;
+  int lines_remaining = ibuf->current_row;
   for (int i = 0; i < lines_remaining; ++i) {
     int next_line_idx = (ibuf->top_line + i) % ibuf->num_lines;
     ibuf->line_lens[next_line_idx] = 0;
@@ -170,19 +172,19 @@ inline void InputBufferEraseToBeginning(struct input_buffer *ibuf) {
 
 inline void InputBufferEraseToEndOfLine(struct input_buffer *ibuf) {
   // Erase from cursor until end of line
-  int line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
-  ibuf->line_lens[line_idx] = ibuf->ccol;
+  int line_idx = (ibuf->top_line + ibuf->current_row) % ibuf->num_lines;
+  ibuf->line_lens[line_idx] = ibuf->current_offset;
 }
 
 inline void InputBufferEraseToStartOfLine(struct input_buffer *ibuf) {
   // Erase from cursor until beginning of line
-  int line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
-  ibuf->line_lens[line_idx] -= ibuf->ccol;
-  ibuf->lines[line_idx] = ibuf->ccol;
+  int line_idx = (ibuf->top_line + ibuf->current_row) % ibuf->num_lines;
+  ibuf->line_lens[line_idx] -= ibuf->current_offset;
+  ibuf->lines[line_idx] = ibuf->current_offset;
 }
 
 inline void InputBufferEraseLine(struct input_buffer *ibuf) {
   // Erase entire line
-  int line_idx = (ibuf->top_line + ibuf->crow) % ibuf->num_lines;
+  int line_idx = (ibuf->top_line + ibuf->current_row) % ibuf->num_lines;
   ibuf->line_lens[line_idx] = 0;
 }

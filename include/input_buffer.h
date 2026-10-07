@@ -7,8 +7,8 @@
 #include "util.h"
 
 struct input_buffer {
-  int crow;
-  int ccol;
+  int current_row;
+  int current_offset;
 
   int nrows;
   int ncols;
