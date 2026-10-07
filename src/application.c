@@ -73,6 +73,28 @@ int ApplicationLoadFont(struct application *app, const char *fname,
   return 1;
 }
 
+static inline void ApplicationSetIbufSize(struct application *app) {
+
+  // TODO: Document where the 64 constant comes from (font units?)
+  int ncols = 64 * app->win_width / app->active_font->size->metrics.max_advance;
+  int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
+  InputBufferResize(&app->ibuf, nrows, ncols);
+
+  LOG_MESSAGE(LOG_LEVEL_INFO, "Terminal window has %d rows, %d cols.", nrows,
+              ncols);
+}
+
+static void glfwWindowResizeCallback(GLFWwindow *win, int width, int height) {
+
+  struct application *app_ctxt = glfwGetWindowUserPointer(win);
+
+  app_ctxt->win_width = width;
+  app_ctxt->win_height = height;
+  ApplicationSetIbufSize(app_ctxt);
+
+  LOG_MESSAGE(LOG_LEVEL_INFO, "Window resized to %dx%d", width, height);
+}
+
 static void glfwErrorCallback(int error, const char *msg) { LOG_ERR(msg); }
 
 static void glfwKeyCallback(GLFWwindow *win, int key, int scancode, int action,
@@ -156,6 +178,7 @@ void ApplicationInit(struct application *app, const struct config *conf) {
 
   glfwSetKeyCallback(app->window, glfwKeyCallback);
   glfwSetCharCallback(app->window, glfwCharCallback);
+  glfwSetWindowSizeCallback(app->window, glfwWindowResizeCallback);
 
   glfwGetWindowContentScale(app->window, &app->win_xscale, &app->win_yscale);
   LOG_INFO("GLFW Window created.");
@@ -179,13 +202,8 @@ void ApplicationInit(struct application *app, const struct config *conf) {
               app->active_font->family_name, app->active_font->style_name);
 
   // ----- Initialize Input Buffer -----
-  // TODO: Update these values and app window dimensions upon window resizing
-  int ncols = 64 * app->win_width / app->active_font->size->metrics.max_advance;
-  int nrows = 64 * app->win_height / app->active_font->size->metrics.height;
-  LOG_MESSAGE(LOG_LEVEL_INFO, "Terminal window has %d rows, %d cols.", nrows,
-              ncols);
-
-  InputBufferInit(&app->ibuf, nrows, ncols, &app->mem);
+  InputBufferInit(&app->ibuf, 0, 0, &app->mem);
+  ApplicationSetIbufSize(app);
 
   // ------ Initialize glyph cache ------
   GlyphCacheInit(1024, &app->mem);
